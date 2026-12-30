@@ -1,6 +1,6 @@
 # Spécification : Depozo, forge Git privée et minimale
 
-**Dossier** : `001-forge-minimale` | **Créée** : 2026-12-30 | **Statut** : à valider par William
+**Dossier** : `001-forge-minimale` | **Créée** : 2026-12-30 | **Statut** : validée par William le 2026-12-30
 
 **Demande** : « un GitLab minimaliste » : dépôts privés sur son serveur avec Docker, petit site web, CLI en Go, clé d'identification, pull requests, issues, tests et CI/CD. Sans agents, projets, wikis ni insights. Meilleur que l'existant sur l'installation, la légèreté, l'interface et le CLI.
 

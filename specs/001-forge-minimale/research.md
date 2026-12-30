@@ -5,7 +5,7 @@ Versions relevées le 2026-12-30.
 | Sujet | Décision | Pourquoi | Écarté |
 | --- | --- | --- | --- |
 | Programme | Un seul exécutable `depozo` ; `depozo serve` lance le serveur | Une version, une publication | Deux exécutables |
-| Git côté serveur | Le vrai `git`, via `git http-backend` et `net/http/cgi` (bibliothèque standard) | Protocole complet, aucun code à écrire | go-git (réécriture partielle de Git) |
+| Git côté serveur | Le vrai `git`, lancé directement (`upload-pack` et `receive-pack`, option `--stateless-rpc`) | Protocole complet, presque aucun code ; `git http-backend` via `net/http/cgi` refuse les gros envois découpés | go-git (réécriture partielle de Git) |
 | Fusion | `git merge-tree --write-tree`, `git commit-tree`, puis `git update-ref` avec l'ancienne valeur | Sans copie de travail ; refus si la branche a bougé | Cloner puis fusionner |
 | Détection des envois | Comparer les refs avant et après, sous un verrou par dépôt | Pas de communication avec un hook | Hook post-receive |
 | Branche protégée | Petit hook `pre-receive` commun à tous les dépôts | Message clair dans le terminal | `receive.hideRefs` (message obscur) |
@@ -43,5 +43,5 @@ Versions relevées le 2026-12-30.
 ## À vérifier pendant le développement
 
 - Mémoire et vitesse réelles (SC-002, SC-003).
-- `git http-backend` avec de gros envois derrière Traefik.
+- De gros envois derrière Traefik (envois découpés testés sans proxy).
 - Comportement du socket Docker avec un utilisateur non root dans l'image.

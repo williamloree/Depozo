@@ -8,4 +8,4 @@
 - [x] Exigences testables et sans ambiguïté
 - [x] Critères de réussite mesurables
 - [x] Cas limites, hypothèses et hors périmètre écrits
-- [ ] Validée par William
+- [x] Validée par William
