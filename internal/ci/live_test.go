@@ -43,6 +43,9 @@ func TestLive(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := &Runner{DB: db, Docker: NewDocker(), Box: box, LogDir: dir, Label: "live-test", Git: func(int64) gitx.Repo { return bare }}
+	if err := r.Docker.Pull(ctx, "alpine:3.23"); err != nil { // a slow download must not eat the 8 seconds
+		t.Fatal(err)
+	}
 	maxTime = 8 * time.Second
 	r.Start(ctx)
 
