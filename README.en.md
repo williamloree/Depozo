@@ -1,10 +1,10 @@
 # Depozo
 
-[Français](README.fr.md)
+[Français](README.md)
 
 A small private Git forge for you and the people you trust. One container, about 10 MB of memory, and no database to install.
 
-![Repository page](docs/repo.png)
+![Repository page](assets/screenshots/depot.png)
 
 - **Private repositories** over HTTPS, with access keys, invitations and rights per repository
 - **Pull requests** with line comments, approval, squash and a protected branch
@@ -19,7 +19,6 @@ A small private Git forge for you and the people you trust. One container, about
 ## Try it
 
 ```sh
-docker build -t ghcr.io/williamloree/depozo .
 docker run --rm -d --name depozo-demo -p 8080:8080 -e DEPOZO_URL=http://localhost:8080 ghcr.io/williamloree/depozo
 docker logs depozo-demo   # the link that creates the owner account
 ```
@@ -49,6 +48,8 @@ Certificates come from Let's Encrypt. Leave out the `docker.sock` line if you do
 | `DEPOZO_PAGES_DOMAIN` | Domain of the published sites; without it, sites are off |
 
 ## Command line
+
+Download it from the [latest release](https://github.com/williamloree/Depozo/releases/latest) (Windows, macOS, Linux), rename it to `depozo` and put it in your `PATH`.
 
 ```sh
 depozo login https://code.example.com    # git push and git pull now work too
