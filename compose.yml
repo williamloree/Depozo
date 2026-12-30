@@ -1,0 +1,16 @@
+services:
+  depozo:
+    image: ghcr.io/williamloree/depozo
+    build: .
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      DEPOZO_URL: https://code.example.com
+      DEPOZO_PAGES_DOMAIN: pages.example.com # optional
+      DEPOZO_TLS: auto # remove it behind a proxy, and publish 8080 instead
+    volumes:
+      - depozo:/data
+      # Needed by CI only. It gives Depozo full control of this machine: remove it to do without CI.
+      - /var/run/docker.sock:/var/run/docker.sock
+volumes:
+  depozo:
