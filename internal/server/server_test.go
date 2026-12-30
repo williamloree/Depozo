@@ -372,6 +372,15 @@ func TestReview(t *testing.T) {
 	if code, _ := bob.post("/app/items/2/comment", "path", "a.txt", "side", "new", "line", "2", "body", "why two?"); code != 303 {
 		t.Fatal(code)
 	}
+	if _, b := boss.get("/app/pulls/2?tab=files"); strings.Count(b, "why two?") != 1 {
+		t.Fatal("the comment must sit on its line")
+	}
+	if _, b := bob.post("/account/preview", "body", "**bold** <script>"); !strings.Contains(b, "<strong>bold</strong>") || strings.Contains(b, "<script>") {
+		t.Fatal("preview:", b)
+	}
+	if code, b := boss.get("/app"); code != 200 || !strings.Contains(b, "edit README.md") || !strings.Contains(b, `<b class="n">1</b>`) {
+		t.Fatal("the code page must show last commits and open counts", code)
+	}
 	if code, _ := bob.post("/app/items/2/comment", "path", "a.txt", "side", "new", "line", "99", "body", "x"); code != 409 {
 		t.Fatal("comment outside the changes:", code)
 	}
@@ -400,6 +409,9 @@ func TestReview(t *testing.T) {
 	if _, b := boss.get("/app/pulls/2"); !strings.Contains(b, "outdated") || !strings.Contains(b, "why two?") {
 		t.Fatal("the comment must stay, marked as outdated")
 	}
+	if _, b := boss.get("/app/pulls/2?tab=files"); strings.Contains(b, "why two?") || !strings.Contains(b, "TWO") {
+		t.Fatal("an outdated comment must not sit on another line")
+	}
 	bob.post("/app/pulls/2/approve", "sha", head)
 	if code, b := boss.post("/app/pulls/2/merge", "sha", head, "squash", "1"); code != 303 {
 		t.Fatal(code, b)
@@ -408,7 +420,7 @@ func TestReview(t *testing.T) {
 		t.Fatal(it)
 	}
 	f.git("push", "-q", boss.remote("app"), ":side")
-	if code, b := boss.get("/app/pulls/2"); code != 200 || !strings.Contains(b, "TWO") {
+	if code, b := boss.get("/app/pulls/2?tab=files"); code != 200 || !strings.Contains(b, "TWO") {
 		t.Fatal("the changes are lost after the branch is deleted", code)
 	}
 	// Merged from a computer, seen on the next push.
@@ -589,5 +601,16 @@ func TestFrenchIsComplete(t *testing.T) {
 	s := start(t, t.TempDir())
 	if _, b := visitor(t, s).do("GET", "/login", nil, "Accept-Language", "fr-FR,fr;q=0.9"); !strings.Contains(b, "Se connecter") {
 		t.Fatal(fmt.Sprint("login page is not in French: ", b))
+	}
+}
+
+func TestSplitLog(t *testing.T) {
+	log := "▶ tests (alpine)\nok\n▶ build\nboom\n\n✗ build: exit code 1\n"
+	got := splitLog(log, store.Run{State: "failed"})
+	if len(got) != 2 || got[0].Name != "tests (alpine)" || got[0].Failed || !got[1].Failed || !strings.Contains(got[1].Text, "boom") {
+		t.Fatalf("%+v", got)
+	}
+	if splitLog(log, store.Run{State: "running"}) != nil {
+		t.Fatal("a running log is shown as it comes")
 	}
 }

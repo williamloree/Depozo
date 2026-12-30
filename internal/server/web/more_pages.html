@@ -1,49 +1,50 @@
-{{define "runs.html"}}{{template "head" .}}{{$r := .C.Repo.Name}}<main id="main"><h1>CI</h1>
-{{if .Runs}}<ul class="list panel">{{range .Runs}}<li>{{template "state" .State}}<a class="grow" href="/{{$r}}/ci/{{.ID}}">{{t "Run %d" .ID}}</a><span class="mono soft">{{.Branch}} {{short .SHA}}</span>{{time .CreatedAt}}</li>{{end}}</ul>
-{{else}}<p>{{t "No run yet. Add this file to your repository as"}} <code>.depozo.yml</code>:</p><pre class="panel pad">steps:
+{{define "runs.html"}}{{template "head" .}}{{$r := .C.Repo.Name}}<main id="main"><div class="row head"><h1>CI</h1>{{if .Runs}}{{template "filter" "#runs"}}{{end}}</div>
+{{if .Runs}}<ul class="list box" id="runs">{{range .Runs}}<li><span class="dot {{.State}}" title="{{t .State}}">{{icon (stateIcon .State)}}</span><div class="grow"><a class="title" href="/{{$r}}/ci/{{.ID}}">{{t "Run %d" .ID}}</a> <small>{{t .State}}</small><p class="meta"><span class="mono">{{icon "branch"}}{{.Branch}}</span><span class="mono">{{icon "commit"}}{{short .SHA}}</span></p></div><span class="meta side">{{time .CreatedAt}}{{with took .}}<span>{{icon "clock"}}{{.}}</span>{{end}}</span></li>{{end}}</ul>
+{{else}}<div class="box blank">{{icon "ci"}}<p>{{t "No run yet. Add this file to your repository as"}} <code>.depozo.yml</code>:</p><pre>steps:
   - image: golang:1.26
-    run: go test ./...</pre>{{end}}</main>{{template "foot"}}{{end}}
+    run: go test ./...</pre></div>{{end}}</main>{{template "foot"}}{{end}}
 
-{{define "run.html"}}{{template "head" .}}{{$r := .C.Repo.Name}}<main id="main"><div class="row"><h1>{{t "Run %d" .Run.ID}}</h1>{{template "state" .Run.State}}
-{{if .C.CanWrite}}<form class="push bare" method="post" action="/{{$r}}/ci/{{.Run.ID}}/{{if .Run.Done}}rerun{{else}}cancel{{end}}"><button class="quiet">{{if .Run.Done}}{{t "Run again"}}{{else}}{{t "Stop"}}{{end}}</button></form>{{end}}</div>
-<p><span class="mono">{{.Run.Branch}}</span> <a class="mono" href="/{{$r}}/commit/{{.Run.SHA}}">{{short .Run.SHA}}</a> {{time .Run.CreatedAt}}</p>
-<pre class="log" tabindex="0"{{if not .Run.Done}} data-log="/{{$r}}/ci/{{.Run.ID}}/log" data-from="{{.From}}"{{end}}>{{.Log}}</pre></main>{{template "foot"}}{{end}}
+{{define "run.html"}}{{template "head" .}}{{$r := .C.Repo.Name}}<main id="main"><div class="row head"><h1>{{t "Run %d" .Run.ID}}</h1>{{template "state" .Run.State}}
+{{if .C.CanWrite}}<form class="push" method="post" action="/{{$r}}/ci/{{.Run.ID}}/{{if .Run.Done}}rerun{{else}}cancel{{end}}"><button class="quiet">{{if .Run.Done}}{{t "Run again"}}{{else}}{{t "Stop"}}{{end}}</button></form>{{end}}</div>
+<p class="meta"><a class="mono" href="/{{$r}}/tree/{{path .Run.Branch}}">{{icon "branch"}}{{.Run.Branch}}</a><a class="mono" href="/{{$r}}/commit/{{.Run.SHA}}">{{icon "commit"}}{{short .Run.SHA}}</a>{{time .Run.CreatedAt}}{{with took .Run}}<span>{{icon "clock"}}{{.}}</span>{{end}}</p>
+{{if .Steps}}<div class="log">{{range .Steps}}<details{{if .Failed}} open{{end}}><summary><span class="dot {{if .Failed}}failed{{else}}passed{{end}}">{{if .Failed}}{{icon "x"}}{{else}}{{icon "check"}}{{end}}</span>{{.Name}}</summary><pre tabindex="0">{{.Text}}</pre></details>{{end}}</div>
+{{else}}<div class="log"><pre tabindex="0"{{if not .Run.Done}} data-log="/{{$r}}/ci/{{.Run.ID}}/log" data-from="{{.From}}"{{end}}>{{.Log}}</pre></div>{{end}}</main>{{template "foot"}}{{end}}
 
-{{define "releases.html"}}{{template "head" .}}{{$r := .C.Repo.Name}}{{$w := .C.CanWrite}}<main id="main"><div class="row"><h1>{{t "Releases"}}</h1>{{if $w}}<a class="btn push" href="/{{$r}}/releases/new">{{t "New release"}}</a>{{end}}</div>
+{{define "releases.html"}}{{template "head" .}}{{$r := .C.Repo.Name}}{{$w := .C.CanWrite}}<main id="main"><div class="row head"><h1>{{t "Releases"}}</h1>{{if $w}}<a class="btn push" href="/{{$r}}/releases/new">{{icon "plus"}}{{t "New release"}}</a>{{end}}</div>
 {{if .Reader}}<p class="soft">{{if .C.Repo.ReleasesPublic}}{{t "This page is public. The code stays private."}}{{else}}{{t "This page is private. It can be opened to everyone in the settings."}}{{end}}</p>{{end}}
-{{range .Releases}}{{$tag := .Tag}}<article class="panel talk"><header><h2>{{.Title}}</h2><span class="mono soft">{{.Tag}}</span>{{time .CreatedAt}}{{if $w}}<form class="push bare" method="post" action="/{{$r}}/releases/{{.Tag}}/delete"><button class="link">{{t "Delete"}}</button></form>{{end}}</header>
-{{if .Notes}}<div class="md">{{md .Notes}}</div>{{end}}{{if .Assets}}<ul class="list">{{range .Assets}}<li><a class="grow mono" href="/{{$r}}/releases/download/{{$tag}}/{{.Name}}">{{.Name}}</a><small>{{size .Size}}</small><small class="mono">SHA-256 {{.SHA256}}</small></li>{{end}}</ul>{{end}}</article>
-{{else}}<p class="soft">{{t "No release yet."}}</p>{{end}}</main>{{template "foot"}}{{end}}
+{{range $n, $rel := .Releases}}{{$tag := .Tag}}<article class="release"><div class="meta"><span class="mono">{{icon "tag"}}{{.Tag}}</span>{{time .CreatedAt}}</div><div class="box"><header class="pad row"><h2>{{.Title}}</h2>{{if not $n}}<span class="state open">{{t "Latest"}}</span>{{end}}{{if $w}}<form class="push" method="post" action="/{{$r}}/releases/{{.Tag}}/delete"><button class="danger">{{t "Delete"}}</button></form>{{end}}</header>
+{{if .Notes}}<div class="md pad">{{md .Notes}}</div>{{end}}{{if .Assets}}<ul class="list">{{range .Assets}}<li>{{icon "download"}}<a class="grow" href="/{{$r}}/releases/download/{{$tag}}/{{.Name}}"><b>{{.Name}}</b></a><small>{{size .Size}}</small><small class="mono sum">sha256:{{.SHA256}}</small></li>{{end}}</ul>{{end}}</div></article>
+{{else}}<div class="box blank">{{icon "tag"}}<p>{{t "No release yet."}}</p></div>{{end}}</main>{{template "foot"}}{{end}}
 
-{{define "release_new.html"}}{{template "head" .}}<main id="main"><h1>{{t "New release"}}</h1>
+{{define "release_new.html"}}{{template "head" .}}<main id="main" class="middle"><h1>{{t "New release"}}</h1><div class="card">
 {{if .Tags}}<form method="post" action="/{{.C.Repo.Name}}/releases" enctype="multipart/form-data"><label for="tg">{{t "Tag"}}</label><select id="tg" name="tag">{{range .Tags}}<option>{{.Name}}</option>{{end}}</select>
-<label for="ti">{{t "Title (optional)"}}</label><input id="ti" name="title" maxlength="250"><label for="n">{{t "Notes (Markdown)"}}</label><textarea id="n" name="notes"></textarea>
-<label for="f">{{t "Files"}}</label><input id="f" type="file" name="files" multiple><button>{{t "Publish"}}</button></form>
-{{else}}<p>{{t "A release needs a tag. Create one first:"}}</p><pre class="panel pad">git tag v1.0.0
-git push origin v1.0.0</pre>{{end}}</main>{{template "foot"}}{{end}}
+<label for="ti">{{t "Title (optional)"}}</label><input id="ti" name="title" maxlength="250"><label for="n">{{t "Notes (Markdown)"}}</label>{{template "write" dict "ID" "n" "Name" "notes" "Text" ""}}
+<label for="f">{{t "Files"}}</label><input id="f" type="file" name="files" multiple><div class="row end"><button>{{t "Publish"}}</button></div></form>
+{{else}}<p>{{t "A release needs a tag. Create one first:"}}</p><pre>git tag v1.0.0
+git push origin v1.0.0</pre>{{end}}</div></main>{{template "foot"}}{{end}}
 
-{{define "settings.html"}}{{template "head" .}}{{$r := .C.Repo}}{{$n := .C.Repo.Name}}<main id="main"><h1>{{t "Settings"}}</h1>
-<form method="post" action="/{{$n}}/settings"><label for="name">{{t "Name"}}</label><input id="name" name="name" value="{{$n}}" maxlength="100" required>
+{{define "settings.html"}}{{template "head" .}}{{$r := .C.Repo}}{{$n := .C.Repo.Name}}<main id="main" class="side"><nav class="sections" aria-label="{{t "Settings"}}"><a href="#general">{{icon "settings"}}{{t "General"}}</a><a href="#access">{{icon "people"}}{{t "Access"}}</a><a href="#ci">{{icon "ci"}}CI</a><a href="#pages">{{icon "globe"}}{{t "Site"}}</a><a href="#danger">{{icon "x"}}{{t "Delete"}}</a></nav><div><h1 class="sr">{{t "Settings"}}</h1>
+<section class="card" id="general"><h2>{{t "General"}}</h2><form method="post" action="/{{$n}}/settings"><label for="name">{{t "Name"}}</label><input id="name" name="name" value="{{$n}}" maxlength="100" required>
 <label for="d">{{t "Description (optional)"}}</label><input id="d" name="description" value="{{$r.Description}}" maxlength="300">
 <label for="b">{{t "Main branch"}}</label><select id="b" name="branch">{{range .Branches}}<option{{if eq .Name $r.Branch}} selected{{end}}>{{.Name}}</option>{{else}}<option>{{$r.Branch}}</option>{{end}}</select>
 <label class="check"><input type="checkbox" name="protected"{{if $r.Protected}} checked{{end}}><span>{{t "Protect the main branch"}}<small>{{t "Changes only come in through pull requests, and CI must pass when it is on."}}</small></span></label>
 <label class="check"><input type="checkbox" name="require_approval"{{if $r.RequireApproval}} checked{{end}}><span>{{t "Require an approval"}}<small>{{t "Only with a protected branch. You cannot approve your own changes."}}</small></span></label>
-<label class="check"><input type="checkbox" name="releases_public"{{if $r.ReleasesPublic}} checked{{end}}><span>{{t "Public releases"}}<small>{{t "Anyone can download the files at"}} {{.S.URL}}/{{$n}}/releases</small></span></label><button>{{t "Save"}}</button></form>
+<label class="check"><input type="checkbox" name="releases_public"{{if $r.ReleasesPublic}} checked{{end}}><span>{{t "Public releases"}}<small>{{t "Anyone can download the files at"}} {{.S.URL}}/{{$n}}/releases</small></span></label><button>{{t "Save"}}</button></form></section>
 
-<section class="box" id="access"><h2>{{t "Access"}}</h2><ul class="list panel">{{range .Access}}<li><span class="grow">{{.Name}}</span><small>{{t .Level.String}}</small></li>{{end}}</ul>
+<section class="card" id="access"><h2>{{t "Access"}}</h2><ul class="list box">{{range .Access}}<li>{{avatar .Name}}<b class="grow">{{.Name}}</b><span class="pill">{{t .Level.String}}</span></li>{{end}}</ul>
 <form method="post" action="/{{$n}}/settings/access" class="inline"><div><label for="u">{{t "Member"}}</label><select id="u" name="user">{{range .Users}}{{if not .IsOwner}}<option>{{.Name}}</option>{{end}}{{end}}</select></div>
 <div><label for="l">{{t "Right"}}</label><select id="l" name="level"><option value="1">{{t "read"}}</option><option value="2">{{t "write"}}</option><option value="3">{{t "admin"}}</option><option value="0">{{t "none"}}</option></select></div><button class="quiet">{{t "Apply"}}</button></form></section>
 
-<section class="box" id="ci"><h2>CI</h2>{{if $r.CI}}<p>{{t "CI is on: each push runs"}} <code>.depozo.yml</code>.</p>{{else}}<p>{{t "CI is off."}} {{if not .C.U.IsOwner}}{{t "Only the server owner can turn it on."}}{{end}}</p>{{end}}
+<section class="card" id="ci"><h2>CI</h2>{{if $r.CI}}<p>{{t "CI is on: each push runs"}} <code>.depozo.yml</code>.</p>{{else}}<p>{{t "CI is off."}} {{if not .C.U.IsOwner}}{{t "Only the server owner can turn it on."}}{{end}}</p>{{end}}
 {{if .C.U.IsOwner}}<p class="note">{{t "Everyone who can write to this repository will be able to run programs on this server and read the secrets below. Only turn it on with people you trust."}}</p>
-<form method="post" action="/{{$n}}/settings/ci" class="bare">{{if $r.CI}}<button class="quiet">{{t "Turn CI off"}}</button>{{else}}<button name="on" value="1">{{t "Turn CI on"}}</button>{{end}}</form>{{end}}
-<h2>{{t "Secrets"}}</h2>{{if .Secrets}}<ul class="list panel">{{range .Secrets}}<li><span class="grow mono">{{.}}</span><form class="bare" method="post" action="/{{$n}}/settings/secrets"><input type="hidden" name="name" value="{{.}}"><button class="link" name="delete" value="1">{{t "Delete"}}</button></form></li>{{end}}</ul>{{end}}
+<form method="post" action="/{{$n}}/settings/ci">{{if $r.CI}}<button class="quiet">{{t "Turn CI off"}}</button>{{else}}<button name="on" value="1">{{t "Turn CI on"}}</button>{{end}}</form>{{end}}
+<h3>{{t "Secrets"}}</h3>{{if .Secrets}}<ul class="list box">{{range .Secrets}}<li><span class="grow mono">{{.}}</span><form method="post" action="/{{$n}}/settings/secrets"><input type="hidden" name="name" value="{{.}}"><button class="danger" name="delete" value="1">{{t "Delete"}}</button></form></li>{{end}}</ul>{{end}}
 <form method="post" action="/{{$n}}/settings/secrets" class="inline"><div><label for="sn">{{t "Name"}}</label><input id="sn" name="name" pattern="[A-Z_][A-Z0-9_]*" placeholder="NPM_TOKEN" autocomplete="off" required></div><div><label for="sv">{{t "Value"}}</label><input id="sv" name="value" type="password" autocomplete="off" required></div><button class="quiet">{{t "Save"}}</button></form>
-<h2>{{t "Deployment"}}</h2><p class="soft">{{t "Called after a green run when the file says"}} <code>deploy: true</code>. {{if $r.Webhook}}{{t "An address is saved. Saving an empty one removes it."}}{{end}}</p>
+<h3>{{t "Deployment"}}</h3><p class="soft">{{t "Called after a green run when the file says"}} <code>deploy: true</code>. {{if $r.Webhook}}{{t "An address is saved. Saving an empty one removes it."}}{{end}}</p>
 <form method="post" action="/{{$n}}/settings/webhook" class="inline"><div><label for="w">{{t "Webhook address"}}</label><input id="w" name="address" type="url" placeholder="https://" autocomplete="off"></div><button class="quiet">{{t "Save"}}</button></form></section>
 
-<section class="box" id="pages"><h2>{{t "Site"}}</h2>{{if .S.PagesDomain}}<p class="soft">{{t "Publishes the branch named pages, or the pages folder of a green run. Everyone can see it."}} {{if $r.Pages}}<a href="{{.S.SiteURL $r}}">{{.S.SiteURL $r}}</a>{{end}}</p>
+<section class="card" id="pages"><h2>{{t "Site"}}</h2>{{if .S.PagesDomain}}<p class="soft">{{t "Publishes the branch named pages, or the pages folder of a green run. Everyone can see it."}} {{if $r.Pages}}<a href="{{.S.SiteURL $r}}">{{.S.SiteURL $r}}</a>{{end}}</p>
 <form method="post" action="/{{$n}}/settings/pages"><label for="h">{{t "Site name"}}<small>.{{.S.PagesDomain}}</small></label><input id="h" name="host" value="{{$r.PagesHost}}" maxlength="63" required><label class="check"><input type="checkbox" name="on"{{if $r.Pages}} checked{{end}}><span>{{t "Public site"}}</span></label><button class="quiet">{{t "Save"}}</button></form>
 {{else}}<p class="soft">{{t "Sites are off: set DEPOZO_PAGES_DOMAIN on the server"}}</p>{{end}}</section>
 
-<section class="box"><h2>{{t "Delete this repository"}}</h2><p class="soft">{{t "Code, issues, releases and site are deleted for good."}}</p><form method="post" action="/{{$n}}/settings/delete" class="inline"><div><label for="cf">{{t "Type %s to confirm" $n}}</label><input id="cf" name="confirm" autocomplete="off" required></div><button class="danger">{{t "Delete"}}</button></form></section></main>{{template "foot"}}{{end}}
+<section class="card risk" id="danger"><h2>{{t "Delete this repository"}}</h2><p class="soft">{{t "Code, issues, releases and site are deleted for good."}}</p><form method="post" action="/{{$n}}/settings/delete" class="inline"><div><label for="cf">{{t "Type %s to confirm" $n}}</label><input id="cf" name="confirm" autocomplete="off" required></div><button class="danger">{{t "Delete"}}</button></form></section></div></main>{{template "foot"}}{{end}}

@@ -83,7 +83,11 @@ func (s *Server) home(c *Ctx) error {
 	if err != nil {
 		return err
 	}
-	return s.ok(c, "home.html", "Repositories", map[string]any{"Repos": repos})
+	counts, err := s.counts(0)
+	if err != nil {
+		return err
+	}
+	return s.ok(c, "home.html", "Repositories", map[string]any{"Repos": repos, "Counts": counts})
 }
 
 var repoRe = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$`)
@@ -219,7 +223,10 @@ func (s *Server) tree(c *Ctx, where string) error {
 	if err != nil {
 		return err
 	}
-	data := map[string]any{"Tab": "code", "Rev": rev, "SHA": sha, "Dir": dir, "Entries": entries, "Last": last[0], "Run": s.runOf(c.Repo.ID, sha)}
+	data := map[string]any{"Tab": "code", "Rev": rev, "SHA": sha, "Dir": dir, "Entries": entries, "Last": last[0], "Run": s.runOf(c.Repo.ID, sha), "Info": s.treeInfo(ctx, git, sha, dir, entries)}
+	if dir == "" {
+		data["Release"] = s.latestRelease(c.Repo.ID)
+	}
 	base := "/" + c.Repo.Name
 	at := escapePath(path.Join(rev, dir)) + "/"
 	for _, e := range entries {
@@ -266,6 +273,8 @@ func (s *Server) blob(c *Ctx) error {
 	case n > maxShown:
 		data["TooBig"] = true
 	default:
+		data["Lines"] = strings.Count(src, "\n")
+		data["Text"] = strings.ToValidUTF8(src, "\uFFFD")
 		data["Code"] = highlight(file, strings.ToValidUTF8(src, "\uFFFD"))
 	}
 	return s.ok(c, "blob.html", file, data)
@@ -341,7 +350,7 @@ func (s *Server) commits(c *Ctx) error {
 	if more {
 		list = list[:perPage]
 	}
-	return s.ok(c, "commits.html", "Commits", map[string]any{"Tab": "code", "Rev": rev, "Commits": list, "Page": page, "More": more, "Runs": s.runStates(c.Repo.ID)})
+	return s.ok(c, "commits.html", "Commits", map[string]any{"Tab": "code", "Rev": rev, "Days": byDay(list), "Page": page, "More": more, "Runs": s.runStates(c.Repo.ID)})
 }
 
 func (s *Server) commit(c *Ctx) error {

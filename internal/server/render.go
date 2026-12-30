@@ -72,7 +72,8 @@ var templates = func() map[string]*template.Template {
 			"size":  size,
 			"path":  escapePath,
 			"join":  path.Join,
-			"add":   func(a, b int) int { return a + b },
+			"icon":  icon, "avatar": avatar, "crumbs": crumbs, "fid": fileID, "took": took, "stateIcon": stateIcon,
+			"add": func(a, b int) int { return a + b },
 			"dict": func(kv ...any) map[string]any {
 				m := map[string]any{}
 				for i := 0; i+1 < len(kv); i += 2 {

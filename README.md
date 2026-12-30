@@ -15,7 +15,7 @@
 
 <p align="center">Fait par William Loree. · <a href="README.en.md">English</a></p>
 
-![La page d'un dépôt dans Depozo, avec des données d'exemple : l'adresse à cloner, la branche, le dernier commit, trois fichiers et le README affiché en dessous.](assets/screenshots/depot.png)
+![La page d'un dépôt dans Depozo, avec des données d'exemple : les onglets avec le nombre d'issues et de pull requests ouvertes, le bouton Cloner, le dernier commit de chaque fichier, le README, et à droite la description et la dernière release.](assets/screenshots/depot.png)
 
 Depozo garde ton code chez toi, pour toi et les proches que tu invites. Le serveur, la ligne de commande et le serveur MCP sont un seul programme. Il n'y a pas de base de données à installer : tout tient dans un volume Docker.
 
@@ -82,7 +82,7 @@ C'est tout : `git push` et `git pull` marchent ensuite sans rien régler.
 
 L'interface est en français et en anglais, claire ou sombre selon ton système.
 
-![Une pull request : les boutons Fusionner, Fusionner en un seul commit et Approuver, le commit, puis les lignes changées avec un commentaire posé sur la ligne 6.](assets/screenshots/pull-request.png)
+![Une pull request : les onglets Discussion, Commits et Changements, un commentaire posé sur la ligne 6 de main.go, puis les boutons Fusionner, Fusionner en un seul commit et Approuver.](assets/screenshots/pull-request.png)
 
 ### En ligne de commande
 
@@ -159,9 +159,10 @@ Pour publier une version : pousser un tag `v…` sur ce dépôt. GitHub construi
 | | Mesure |
 |---|---|
 | Mémoire au repos | 10 Mo |
-| Mémoire après usage | 13 Mo |
-| Page d'un dépôt de 10 000 commits | 15 à 21 ms |
-| Page la plus lente (commits, page 150) | 56 ms |
+| Mémoire après usage | 14 Mo |
+| Page d'un dépôt de 10 000 commits | 14 à 18 ms (85 ms à la première visite) |
+| Page la plus lente ensuite (commits, page 150) | 50 ms |
+| Style, script et icônes de l'interface | 27 Ko, sans framework |
 | Image Docker | 45 Mo |
 
 Relevés le 30/12/2026 sur une seule machine (Docker Desktop, Windows 11), avec 50 dépôts : à titre indicatif. Refais-les avec `scripts/bench.sh`.

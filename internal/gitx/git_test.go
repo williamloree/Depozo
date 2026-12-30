@@ -129,6 +129,32 @@ func TestReadAndDiff(t *testing.T) {
 	}
 }
 
+func TestLastCommits(t *testing.T) {
+	ctx := context.Background()
+	r, w := setup(t)
+	first := w.commit(map[string]string{"old.txt": "1", "dir/é a.txt": "1", "dir/b.txt": "1"})
+	second := w.commit(map[string]string{"dir/é a.txt": "2"})
+	w.git("push", "-q", "origin", "main")
+	for dir, want := range map[string]map[string]string{"": {"old.txt": first, "dir": second}, "dir": {"é a.txt": second, "b.txt": first}} {
+		es, err := r.Tree(ctx, second, dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := r.LastCommits(ctx, second, dir, es)
+		if err != nil || len(got) != len(want) {
+			t.Fatal(dir, got, err)
+		}
+		for name, sha := range want {
+			if got[name].SHA != sha {
+				t.Errorf("%s/%s: %s, want %s", dir, name, got[name].SHA, sha)
+			}
+		}
+	}
+	if n, err := r.CountCommits(ctx, second); n != 2 || err != nil {
+		t.Fatal(n, err)
+	}
+}
+
 func TestMerge(t *testing.T) {
 	ctx := context.Background()
 	r, w := setup(t)

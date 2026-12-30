@@ -1,29 +1,29 @@
-{{define "login.html"}}{{template "head" .}}<main id="main" class="narrow"><h1>{{t "Sign in"}}</h1>
+{{define "login.html"}}{{template "head" .}}<main id="main" class="narrow"><div class="card"><i class="mark"></i><h1>{{t "Sign in"}}</h1>
 {{with .Error}}<p class="note bad" role="alert">{{t .}}</p>{{end}}
 <form method="post" action="/login"><input type="hidden" name="next" value="{{.Next}}">
 <label for="name">{{t "Name"}}</label><input id="name" name="name" autocomplete="username" autocapitalize="none" spellcheck="false" required value="{{.Name}}">
 <label for="password">{{t "Password"}}</label><input id="password" name="password" type="password" autocomplete="current-password" required>
-<button>{{t "Sign in"}}</button></form></main>{{template "foot"}}{{end}}
+<button>{{t "Sign in"}}</button></form></div></main>{{template "foot"}}{{end}}
 
-{{define "join.html"}}{{template "head" .}}<main id="main" class="narrow"><h1>{{t .Title}}</h1>
+{{define "join.html"}}{{template "head" .}}<main id="main" class="narrow"><div class="card"><i class="mark"></i><h1>{{t .Title}}</h1>
 <form method="post" action="{{.Action}}">{{with .Key}}<input type="hidden" name="key" value="{{.}}">{{end}}
 <label for="name">{{t "Name"}}<small>{{t "Letters, digits, - and _"}}</small></label><input id="name" name="name" autocomplete="username" autocapitalize="none" spellcheck="false" pattern="[a-zA-Z0-9][a-zA-Z0-9_\-]*" maxlength="39" required>
 <label for="password">{{t "Password"}}<small>{{t "10 characters or more"}}</small></label><input id="password" name="password" type="password" autocomplete="new-password" minlength="10" required>
-<button>{{t "Create the account"}}</button></form></main>{{template "foot"}}{{end}}
+<button>{{t "Create the account"}}</button></form></div></main>{{template "foot"}}{{end}}
 
-{{define "account.html"}}{{template "head" .}}<main id="main"><h1>{{t "Account"}}</h1>
-<h2>{{t "Access keys"}}</h2><p class="soft">{{t "One key per computer. Git asks for it as the password."}} {{t "The command line creates its own:"}} <code>depozo login {{.S.URL}}</code></p>
+{{define "account.html"}}{{template "head" .}}<main id="main" class="middle"><h1>{{t "Account"}}</h1>
+<section class="card"><h2>{{t "Access keys"}}</h2><p class="soft">{{t "One key per computer. Git asks for it as the password."}} {{t "The command line creates its own:"}} <code>depozo login {{.S.URL}}</code></p>
 {{with .Fresh}}<div class="note good" role="status">{{t "Copy this key now, it will not be shown again."}}{{template "copy" .}}</div>{{end}}
-<form method="post" action="/account/keys" class="inline"><div><label for="kn">{{t "Name of the computer"}}</label><input id="kn" name="name" maxlength="100" required></div><button>{{t "Create a key"}}</button></form>
-{{if .Keys}}<ul class="list panel">{{range .Keys}}<li><span class="grow">{{.Name}}</span><small>{{if .UsedAt}}{{t "last used"}} {{time .UsedAt}}{{else}}{{t "never used"}}{{end}}</small>
-<form method="post" action="/account/keys/{{.ID}}/delete" class="bare"><button class="link">{{t "Revoke"}}</button></form></li>{{end}}</ul>{{end}}
-<h2>{{t "Password"}}</h2><form method="post" action="/account/password" class="inline"><input type="hidden" name="username" autocomplete="username" value="{{.C.U.Name}}">
+{{if .Keys}}<ul class="list box">{{range .Keys}}<li>{{icon "key"}}<div class="grow"><b>{{.Name}}</b><p class="meta"><span>{{if .UsedAt}}{{t "last used"}} {{time .UsedAt}}{{else}}{{t "never used"}}{{end}}</span></p></div>
+<form method="post" action="/account/keys/{{.ID}}/delete"><button class="danger">{{t "Revoke"}}</button></form></li>{{end}}</ul>{{end}}
+<form method="post" action="/account/keys" class="inline"><div><label for="kn">{{t "Name of the computer"}}</label><input id="kn" name="name" maxlength="100" required></div><button>{{t "Create a key"}}</button></form></section>
+<section class="card"><h2>{{t "Password"}}</h2><form method="post" action="/account/password" class="inline"><input type="hidden" name="username" autocomplete="username" value="{{.C.U.Name}}">
 <div><label for="cur">{{t "Current password"}}</label><input id="cur" name="current" type="password" autocomplete="current-password" required></div>
-<div><label for="pw">{{t "New password"}}</label><input id="pw" name="password" type="password" autocomplete="new-password" minlength="10" required></div><button class="quiet">{{t "Change"}}</button></form>
+<div><label for="pw">{{t "New password"}}</label><input id="pw" name="password" type="password" autocomplete="new-password" minlength="10" required></div><button class="quiet">{{t "Change"}}</button></form></section>
 </main>{{template "foot"}}{{end}}
 
-{{define "members.html"}}{{template "head" .}}<main id="main"><h1>{{t "Members"}}</h1>
+{{define "members.html"}}{{template "head" .}}<main id="main" class="middle"><div class="row head"><h1>{{t "Members"}} <b class="n">{{len .Users}}</b></h1>
+<form class="push" method="post" action="/members/invite"><button>{{icon "plus"}}{{t "Create an invitation link"}}</button></form></div>
 {{with .Link}}<div class="note good" role="status">{{t "Send this link to one person. It works once, for 7 days."}}{{template "copy" .}}</div>{{end}}
-<form method="post" action="/members/invite" class="bare"><button>{{t "Create an invitation link"}}</button></form>
-<ul class="list panel">{{range .Users}}<li><span class="grow">{{.Name}}</span>{{if .IsOwner}}<small>{{t "server owner"}}</small>{{else}}<form method="post" action="/members/{{.ID}}/remove" class="bare"><button class="link">{{t "Remove"}}</button></form>{{end}}</li>{{end}}</ul>
+<ul class="list box">{{range .Users}}<li>{{avatar .Name}}<b class="grow">{{.Name}}</b>{{if .IsOwner}}<span class="pill">{{t "server owner"}}</span>{{else}}<form method="post" action="/members/{{.ID}}/remove"><button class="danger">{{t "Remove"}}</button></form>{{end}}</li>{{end}}</ul>
 <p class="soft">{{t "A new member sees no repository until one is shared from its settings."}}</p></main>{{template "foot"}}{{end}}

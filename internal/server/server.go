@@ -49,6 +49,7 @@ type Server struct {
 	locks  sync.Map   // repo id -> *sync.Mutex
 	swap   sync.Mutex // site folders
 	tries  limiter
+	seen   treeCache
 	routes []route
 	root   http.Handler
 }

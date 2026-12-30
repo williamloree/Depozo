@@ -1,11 +1,13 @@
 package gitx
 
 import (
+	"bufio"
 	"context"
 	"io"
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 )
 
 type Entry struct {
@@ -221,4 +223,59 @@ func (r Repo) Archive(ctx context.Context, sha string, w io.Writer) error {
 	c := r.Command(ctx, "archive", "--format=tar", sha)
 	c.Stdout = w
 	return c.Run()
+}
+
+// LastCommits finds the newest commit that touched each entry of a folder.
+// shortcut: looks at the 1,000 newest commits, older entries stay blank; add a commit-graph walk if that annoys.
+func (r Repo) LastCommits(ctx context.Context, sha, dir string, entries []Entry) (map[string]Commit, error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	args := []string{"--literal-pathspecs", "-c", "core.quotePath=false", "log", "--no-renames", "--name-only", "-n", "1000", "--format=%x1e%H%x00%an%x00%at%x00%s", "--end-of-options", sha, "--"}
+	prefix := ""
+	if dir != "" {
+		prefix = dir + "/"
+		args = append(args, prefix)
+	}
+	c := r.Command(ctx, args...)
+	pipe, err := c.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	if err := c.Start(); err != nil {
+		return nil, err
+	}
+	missing := map[string]bool{}
+	for _, e := range entries {
+		missing[e.Name] = true
+	}
+	found := map[string]Commit{}
+	var last Commit
+	lines := bufio.NewScanner(pipe)
+	lines.Buffer(nil, 1<<20)
+	for len(missing) > 0 && lines.Scan() {
+		l := lines.Text()
+		if rec, ok := strings.CutPrefix(l, "\x1e"); ok {
+			if f := strings.Split(rec, "\x00"); len(f) == 4 {
+				last = Commit{SHA: f[0], Author: f[1], Time: atoi(f[2]), Subject: f[3]}
+			}
+			continue
+		}
+		name, ok := strings.CutPrefix(unquote(l), prefix)
+		name, _, _ = strings.Cut(name, "/")
+		if ok && missing[name] {
+			delete(missing, name)
+			found[name] = last
+		}
+	}
+	early := len(missing) == 0
+	cancel()
+	if err := c.Wait(); err != nil && !early && ctx.Err() == nil {
+		return found, err
+	}
+	return found, lines.Err()
+}
+
+func (r Repo) CountCommits(ctx context.Context, sha string) (int64, error) {
+	out, err := r.run(ctx, "rev-list", "--count", "--end-of-options", sha)
+	return atoi(out), err
 }

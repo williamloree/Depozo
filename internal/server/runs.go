@@ -55,7 +55,7 @@ func (s *Server) runPage(c *Ctx) error {
 	if err != nil && !os.IsNotExist(err) {
 		return err
 	}
-	return s.ok(c, "run.html", "CI", map[string]any{"Tab": "ci", "Run": run, "Log": string(log), "From": len(log)})
+	return s.ok(c, "run.html", "CI", map[string]any{"Tab": "ci", "Run": run, "Log": string(log), "From": len(log), "Steps": splitLog(string(log), run)})
 }
 
 // runLog sends what was written after ?from=, with the state in a header.

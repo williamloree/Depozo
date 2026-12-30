@@ -24,6 +24,7 @@ func (s *Server) webRoutes() []route {
 		{"GET /invite/{key}", public, false, s.invitePage},
 		{"POST /invite/{key}", public, false, s.join},
 		{"GET /account", member, false, func(c *Ctx) error { return s.accountPage(c, "") }},
+		{"POST /account/preview", member, false, preview},
 		{"POST /account/keys", member, false, s.addKey},
 		{"POST /account/keys/{id}/delete", member, false, s.deleteKey},
 		{"POST /account/password", member, false, s.changePassword},

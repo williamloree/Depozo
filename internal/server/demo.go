@@ -75,15 +75,32 @@ func (s *Server) Seed(ctx context.Context) error {
 		}
 		return nil
 	}
-	put := func(name, text string) error { return os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644) }
+	put := func(name, text string) error {
+		p := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			return err
+		}
+		return os.WriteFile(p, []byte(text), 0o644)
+	}
+	save := func(msg, when string) error {
+		if err := git("add", "-A"); err != nil {
+			return err
+		}
+		return git("commit", "-qm", msg, "--date="+when)
+	}
 	before := map[string]string{}
 	for _, step := range []func() error{
 		func() error { return git("init", "-qb", "main") },
-		func() error { return put("README.md", demoReadme) },
 		func() error { return put("main.go", demoCode) },
+		func() error { return save("First version", "12 days ago") },
+		func() error {
+			return put("docs/plants.md", "# Plants\n\nTomatoes like the sun, basil likes company.\n")
+		},
+		func() error { return save("Describe the plants", "9 days ago") },
 		func() error { return put(".depozo.yml", "steps:\n  - image: golang:1.26\n    run: go vet main.go\n") },
-		func() error { return git("add", "-A") },
-		func() error { return git("commit", "-qm", "First version") },
+		func() error { return save("Check the code on every push", "3 days ago") },
+		func() error { return put("README.md", demoReadme) },
+		func() error { return save("Explain how it works", "5 hours ago") },
 		func() error { return git("tag", "v1.0.0") },
 		func() error { return git("checkout", "-qb", "mint") },
 		func() error {

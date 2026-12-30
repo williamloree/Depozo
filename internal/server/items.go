@@ -19,8 +19,12 @@ func (s *Server) itemsPage(c *Ctx, kind string) error {
 	if err != nil {
 		return err
 	}
+	replies, err := s.replies(c.Repo.ID)
+	if err != nil {
+		return err
+	}
 	title := map[string]string{"issue": "Issues", "pull": "Pull requests"}[kind]
-	return s.ok(c, "items.html", title, map[string]any{"Tab": kind, "Kind": kind, "Items": items, "Open": open, "Runs": s.runStates(c.Repo.ID)})
+	return s.ok(c, "items.html", title, map[string]any{"Tab": kind, "Kind": kind, "Items": items, "Open": open, "Runs": s.runStates(c.Repo.ID), "Replies": replies})
 }
 
 func (s *Server) newItemPage(c *Ctx, kind string) error {
@@ -238,7 +242,7 @@ type fileView struct {
 	Rows []lineView
 }
 
-// place attaches each comment to its line, and reports as outdated those whose line changed.
+// place attaches each comment to its line, and marks as outdated those whose line changed.
 func place(files []gitx.DiffFile, comments []store.Comment, form [3]string) ([]fileView, []store.Comment) {
 	views := make([]fileView, len(files))
 	var talk []store.Comment
@@ -261,9 +265,9 @@ func place(files []gitx.DiffFile, comments []store.Comment, form [3]string) ([]f
 		if c.Path != "" {
 			if v := at[c.Path+"\x00"+c.Side+strconv.Itoa(c.Line)]; v != nil && v.Text == c.LineText {
 				v.Comments = append(v.Comments, c)
-				continue
+			} else {
+				c.Outdated = true
 			}
-			c.Outdated = true
 		}
 		talk = append(talk, c)
 	}
@@ -296,6 +300,11 @@ func (s *Server) itemPage(c *Ctx, kind string) error {
 		q := c.R.URL.Query()
 		data["Files"], data["Talk"] = place(files, comments, [3]string{q.Get("path"), q.Get("side"), q.Get("line")})
 		data["Cut"], data["Merge"] = cut, m
+		view := q.Get("tab")
+		if q.Get("path") != "" {
+			view = "files"
+		}
+		data["View"] = view
 	}
 	return s.ok(c, "item.html", it.Title, data)
 }
@@ -343,7 +352,7 @@ func (s *Server) addComment(c *Ctx) error {
 	}
 	anchor := "#end"
 	if path != "" {
-		anchor = "#files"
+		anchor = "?tab=files#" + fileID(path)
 	}
 	return c.Go(itemPath(c.Repo, it) + anchor)
 }
