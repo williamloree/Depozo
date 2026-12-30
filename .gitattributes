@@ -1,1 +1,3 @@
+# The git hook and the entrypoint run on Linux: never CRLF.
 * text=auto eol=lf
+*.png binary

@@ -1,0 +1,34 @@
+{{define "items.html"}}{{template "head" .}}{{$r := .C.Repo.Name}}{{$runs := .Runs}}<main id="main"><div class="row"><h1>{{t .Title}}</h1>
+{{if or (eq .Kind "issue") .C.CanWrite}}<a class="btn push" href="/{{$r}}/{{.Kind}}s/new">{{if eq .Kind "pull"}}{{t "New pull request"}}{{else}}{{t "New issue"}}{{end}}</a>{{end}}</div>
+<p class="row"><a href="?"{{if .Open}} aria-current="true"{{end}}>{{t "Open"}}</a> <a href="?state=closed"{{if not .Open}} aria-current="true"{{end}}>{{t "Closed"}}</a></p>
+{{if .Items}}<ul class="list panel">{{range .Items}}<li><span class="mono soft">#{{.Number}}</span><a class="grow" href="/{{$r}}/{{.Kind}}s/{{.Number}}">{{.Title}}</a>{{if .Head}}<span class="mono soft">{{.Source}}</span>{{with index $runs .Head}}{{if .ID}}{{template "state" .State}}{{end}}{{end}}{{end}}{{if ne .State "open"}}{{template "state" .State}}{{end}}<small>{{.Author}}, {{time .CreatedAt}}</small></li>{{end}}</ul>
+{{else}}<p class="soft">{{t "Nothing here."}}</p>{{end}}</main>{{template "foot"}}{{end}}
+
+{{define "item_new.html"}}{{template "head" .}}{{$c := .C}}{{$src := .Source}}<main id="main"><h1>{{t .Title}}</h1><form method="post" action="/{{.C.Repo.Name}}/{{.Kind}}s">
+{{if eq .Kind "pull"}}<div class="row"><div><label for="s">{{t "Branch to merge"}}</label><select id="s" name="source" required>{{range .Branches}}{{if ne .Name $c.Repo.Branch}}<option{{if eq .Name $src}} selected{{end}}>{{.Name}}</option>{{end}}{{end}}</select></div>
+<div><label for="tg">{{t "Into"}}</label><select id="tg" name="target">{{range .Branches}}<option{{if eq .Name $c.Repo.Branch}} selected{{end}}>{{.Name}}</option>{{end}}</select></div></div>{{end}}
+<label for="ti">{{t "Title"}}</label><input id="ti" name="title" maxlength="250" required><label for="b">{{t "Text (Markdown)"}}</label><textarea id="b" name="body"></textarea><button>{{t "Create"}}</button></form></main>{{template "foot"}}{{end}}
+
+{{define "talk"}}<article class="panel talk" id="c{{.ID}}"><header><b>{{.Author}}</b>{{time .CreatedAt}}{{if .Path}}<span class="mono soft">{{.Path}}:{{.Line}}</span>{{end}}{{if .Outdated}}<span class="state closed">{{t "outdated"}}</span>{{end}}</header><div class="md">{{if .Outdated}}<pre>{{.LineText}}</pre>{{end}}{{md .Body}}</div></article>{{end}}
+
+{{define "item.html"}}{{template "head" .}}{{$r := .C.Repo.Name}}{{$i := .Item}}{{$url := printf "/%s/items/%d" $r $i.Number}}<main id="main">
+<div class="row"><h1>{{$i.Title}} <span class="soft">#{{$i.Number}}</span></h1>{{template "state" $i.State}}{{if and .CanEdit (not .Editing)}}<a class="push" href="?edit">{{t "Edit"}}</a>{{end}}</div>
+{{if $i.Head}}<p class="mono">{{$i.Source}} → {{$i.Target}}</p>{{end}}
+{{if .Editing}}<form method="post" action="{{$url}}/edit"><label for="ti">{{t "Title"}}</label><input id="ti" name="title" maxlength="250" value="{{$i.Title}}" required><label for="eb">{{t "Text (Markdown)"}}</label><textarea id="eb" name="body">{{$i.Body}}</textarea><button>{{t "Save"}}</button> <a class="btn quiet" href="?">{{t "Cancel"}}</a></form>
+{{else}}<article class="panel talk"><header><b>{{$i.Author}}</b>{{time $i.CreatedAt}}</header><div class="md">{{if $i.Body}}{{md $i.Body}}{{else}}<p class="soft">{{t "No description."}}</p>{{end}}</div></article>{{end}}
+
+{{if $i.Head}}{{$m := .Merge}}<h2>{{t "Merge"}}</h2>
+{{if eq $i.State "merged"}}<p class="note good">{{t "Merged in"}} <a class="mono" href="/{{$r}}/commit/{{$i.Merged}}">{{short $i.Merged}}</a></p>{{end}}
+<p class="row">{{if $m.Run}}CI {{template "runlink" dict "Repo" $r "Run" $m.Run}}{{end}}{{range $m.Approvals}}<span class="state passed">{{t "approved by"}} {{.}}</span>{{end}}</p>
+{{if eq $i.State "open"}}{{range $m.Blocks}}<p class="note bad">{{t .}}</p>{{end}}{{if $m.Conflicts}}<ul class="mono">{{range $m.Conflicts}}<li>{{.}}</li>{{end}}</ul>{{end}}
+{{if .C.CanWrite}}<div class="row bare"><form method="post" action="/{{$r}}/pulls/{{$i.Number}}/merge"><input type="hidden" name="sha" value="{{$i.Head}}"><button{{if $m.Blocks}} disabled{{end}}>{{t "Merge"}}</button> <button class="quiet" name="squash" value="1"{{if $m.Blocks}} disabled{{end}}>{{t "Squash into one commit"}}</button></form>
+{{if ne $i.AuthorID .C.U.ID}}<form method="post" action="/{{$r}}/pulls/{{$i.Number}}/approve"><input type="hidden" name="sha" value="{{$i.Head}}"><button class="quiet">{{t "Approve"}}</button></form>{{end}}</div>{{end}}{{end}}
+
+<h2>{{t "Commits"}}</h2><ul class="list panel">{{range .Commits}}<li><a class="mono" href="/{{$r}}/commit/{{.SHA}}">{{short .SHA}}</a><span class="grow">{{.Subject}}</span><small>{{.Author}}</small></li>{{end}}</ul>
+<h2 id="files">{{t "Changes"}}</h2><p class="soft">{{t "Click a line number to comment on it."}}</p>{{if .Cut}}<p class="note">{{t "The changes are very long: only the beginning is shown."}}</p>{{end}}
+{{range .Files}}{{$f := .Path}}<details class="panel" open>{{template "difftop" .}}{{if .Rows}}<table class="diff">{{range .Rows}}{{if eq .Kind "@"}}<tr class="hunk"><td class="n"></td><td class="n"></td><td class="c">{{.Text}}</td></tr>{{else}}{{$say := printf "?path=%s&side=%s&line=%d#say" (urlquery $f) .Side .Num}}<tr{{if eq .Kind "+"}} class="add"{{else if eq .Kind "-"}} class="del"{{end}}><td class="n">{{if .Old}}<a href="{{$say}}" aria-label="{{t "Comment on old line %d" .Old}}">{{.Old}}</a>{{end}}</td><td class="n">{{if .New}}<a href="{{$say}}" aria-label="{{t "Comment on line %d" .New}}">{{.New}}</a>{{end}}</td><td class="c">{{.Kind}}{{.Text}}</td></tr>
+{{if or .Comments .Form}}<tr class="say"><td colspan="3">{{range .Comments}}{{template "talk" .}}{{end}}{{if .Form}}<form id="say" method="post" action="{{$url}}/comment"><input type="hidden" name="path" value="{{$f}}"><input type="hidden" name="side" value="{{.Side}}"><input type="hidden" name="line" value="{{.Num}}"><label for="lc">{{t "Comment"}}</label><textarea id="lc" name="body" required autofocus></textarea><button>{{t "Comment"}}</button> <a class="btn quiet" href="?#files">{{t "Cancel"}}</a></form>{{end}}</td></tr>{{end}}{{end}}{{end}}</table>{{end}}</details>{{end}}{{end}}
+
+<h2>{{t "Discussion"}}</h2>{{range .Talk}}{{template "talk" .}}{{else}}<p class="soft">{{t "No comment yet."}}</p>{{end}}
+<form id="end" method="post" action="{{$url}}/comment"><label for="cb">{{t "Comment"}}</label><textarea id="cb" name="body" required></textarea><button>{{t "Comment"}}</button></form>
+{{if and .CanEdit (ne $i.State "merged")}}<form method="post" action="{{$url}}/state">{{if eq $i.State "open"}}<button class="quiet">{{t "Close"}}</button>{{else}}<button class="quiet" name="open" value="1">{{t "Reopen"}}</button>{{end}}</form>{{end}}</main>{{template "foot"}}{{end}}

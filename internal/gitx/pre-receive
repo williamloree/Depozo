@@ -1,0 +1,14 @@
+#!/bin/sh
+# Shared by every Depozo repository. DEPOZO_PROTECTED is empty when nothing is protected.
+while read -r old new ref; do
+  case "$ref" in
+  refs/pull/*)
+    echo "Depozo: refs/pull is managed by the server." >&2
+    exit 1 ;;
+  esac
+  case "$old" in *[!0]*) existed=1 ;; *) existed= ;; esac
+  if [ -n "$existed" ] && [ "$ref" = "$DEPOZO_PROTECTED" ]; then
+    echo "Depozo: ${ref#refs/heads/} is protected. Push another branch and open a pull request." >&2
+    exit 1
+  fi
+done

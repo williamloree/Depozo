@@ -1,0 +1,47 @@
+{{define "home.html"}}{{template "head" .}}<main id="main"><div class="row"><h1>{{t "Repositories"}}</h1><a class="btn push" href="/new">{{t "New repository"}}</a></div>
+{{if .Repos}}<ul class="list panel">{{range .Repos}}<li><span class="grow"><a class="mono" href="/{{.Name}}"><b>{{.Name}}</b></a> <span class="soft">{{.Description}}</span></span>{{if .PushedAt}}{{time .PushedAt}}{{end}}</li>{{end}}</ul>
+{{else}}<div class="note">{{t "No repository yet. From a project folder:"}}<pre>depozo login {{.S.URL}}
+depozo repo create --push</pre></div>{{end}}</main>{{template "foot"}}{{end}}
+
+{{define "new.html"}}{{template "head" .}}<main id="main" class="narrow"><h1>{{t "New repository"}}</h1>
+<form method="post" action="/new"><label for="name">{{t "Name"}}</label><input id="name" name="name" pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]*" maxlength="100" autocapitalize="none" spellcheck="false" required>
+<label for="d">{{t "Description (optional)"}}</label><input id="d" name="description" maxlength="300"><button>{{t "Create"}}</button></form>
+<h2>{{t "Import from another server"}}</h2><p class="soft">{{t "Code, branches and tags are copied. Issues and pull requests are not."}}</p>
+<form method="post" action="/import"><label for="a">{{t "Address"}}</label><input id="a" name="address" type="url" placeholder="https://github.com/me/project.git" pattern="https://.*" required>
+<label for="tk">{{t "Token, for a private repository"}}<small>{{t "Used once, never stored."}}</small></label><input id="tk" name="token" type="password" autocomplete="off">
+<label for="in">{{t "Name here (optional)"}}</label><input id="in" name="name" maxlength="100"><button>{{t "Import"}}</button></form></main>{{template "foot"}}{{end}}
+
+{{define "empty.html"}}{{template "head" .}}<main id="main"><h1>{{.C.Repo.Name}}</h1><p>{{t "This repository is empty. Push your code:"}}</p>
+<pre class="panel pad scroll">git remote add origin {{.S.URL}}/{{.C.Repo.Name}}.git
+git push -u origin HEAD</pre></main>{{template "foot"}}{{end}}
+
+{{define "crumbs"}}<p class="crumbs"><a href="/{{.Repo}}/tree/{{path .Rev}}">{{.Repo}}</a>{{with .Path}} / {{.}}{{end}}</p>{{end}}
+
+{{define "tree.html"}}{{template "head" .}}{{$r := .C.Repo.Name}}<main id="main">
+{{if .Dir}}{{template "crumbs" dict "Repo" $r "Rev" .Rev "Path" .Dir}}{{else}}<h1>{{$r}}</h1>{{with .C.Repo.Description}}<p>{{.}}</p>{{end}}{{template "copy" printf "%s/%s.git" .S.URL $r}}{{end}}
+<div class="row"><details class="panel"><summary>{{.Rev}}</summary><ul class="list">{{range .Branches}}<li><a class="mono" href="/{{$r}}/tree/{{path .Name}}">{{.Name}}</a></li>{{end}}</ul></details>
+<a href="/{{$r}}/commits/{{path .Rev}}">{{t "Commits"}}</a><a href="/{{$r}}/branches">{{t "Branches and tags"}}</a>
+{{if and .C.Repo.Pages .S.PagesDomain}}<a href="{{.S.SiteURL .C.Repo}}">{{t "Site"}}</a>{{end}}</div>
+<p><a class="mono" href="/{{$r}}/commit/{{.SHA}}">{{short .SHA}}</a> {{.Last.Subject}} <small>{{.Last.Author}}, {{time .Last.Time}}</small> {{template "runlink" dict "Repo" $r "Run" .Run}}</p>
+{{$rev := .Rev}}{{$dir := .Dir}}<ul class="list panel files">{{range .Entries}}<li>{{if .Dir}}<a class="grow dir" href="/{{$r}}/tree/{{path (join $rev $dir .Name)}}">{{.Name}}/</a>
+{{else if eq .Type "commit"}}<span class="grow mono">{{.Name}} @ {{short .SHA}}</span>{{else}}<a class="grow" href="/{{$r}}/blob/{{path (join $rev $dir .Name)}}">{{.Name}}</a><small>{{size .Size}}</small>{{end}}</li>{{end}}</ul>
+{{if .Readme}}<h2 class="mono">{{.ReadmeName}}</h2><article class="panel pad md">{{.Readme}}</article>{{end}}</main>{{template "foot"}}{{end}}
+
+{{define "blob.html"}}{{template "head" .}}{{$r := .C.Repo.Name}}<main id="main"><div class="row">{{template "crumbs" dict "Repo" $r "Rev" .Rev "Path" .File}}
+<small class="push">{{.Rev}} · {{size .Size}}</small><a href="/{{$r}}/raw/{{path (join .SHA .File)}}">{{t "Raw file"}}</a></div>
+<div class="panel scroll">{{if .Image}}<p class="pad"><img src="/{{$r}}/raw/{{path (join .SHA .File)}}" alt="{{.File}}"></p>{{else if .Binary}}<p class="pad">{{t "Binary file."}}</p>{{else if .TooBig}}<p class="pad">{{t "This file is too big to be shown."}}</p>{{else}}{{.Code}}{{end}}</div></main>{{template "foot"}}{{end}}
+
+{{define "commits.html"}}{{template "head" .}}{{$r := .C.Repo.Name}}{{$runs := .Runs}}<main id="main"><h1>{{t "Commits"}} <span class="mono soft">{{.Rev}}</span></h1>
+<ul class="list panel">{{range .Commits}}<li><a class="mono" href="/{{$r}}/commit/{{.SHA}}">{{short .SHA}}</a><span class="grow">{{.Subject}}</span>{{with index $runs .SHA}}{{if .ID}}<a href="/{{$r}}/ci/{{.ID}}" class="state {{.State}}">{{t .State}}</a>{{end}}{{end}}<small>{{.Author}}, {{time .Time}}</small></li>{{end}}</ul>
+<div class="row">{{if .Page}}<a href="?page={{add .Page -1}}">{{t "Newer"}}</a>{{end}}{{if .More}}<a href="?page={{add .Page 1}}">{{t "Older"}}</a>{{end}}</div></main>{{template "foot"}}{{end}}
+
+{{define "difftop"}}<summary>{{if .OldPath}}{{.OldPath}} → {{end}}{{.Path}} {{with .Status}}<small>{{t .}}</small>{{end}} <span class="plus">+{{.Add}}</span> <span class="minus">−{{.Del}}</span></summary>{{if .Binary}}<p class="pad">{{t "Binary file."}}</p>{{end}}{{end}}
+
+{{define "commit.html"}}{{template "head" .}}{{$r := .C.Repo.Name}}<main id="main"><h1>{{.Commit.Subject}}</h1>
+<p><span class="mono">{{.Commit.SHA}}</span> {{template "runlink" dict "Repo" $r "Run" .Run}}<br><small>{{.Commit.Author}}, {{time .Commit.Time}}</small> · <a href="/{{$r}}/tree/{{.Commit.SHA}}">{{t "Files at this commit"}}</a></p>
+{{with .Commit.Body}}<pre class="panel pad scroll">{{.}}</pre>{{end}}{{if .Cut}}<p class="note">{{t "The changes are very long: only the beginning is shown."}}</p>{{end}}
+{{range .Files}}<details class="panel" open>{{template "difftop" .}}{{if .Lines}}<table class="diff">{{range .Lines}}{{if eq .Kind "@"}}<tr class="hunk"><td class="n"></td><td class="n"></td><td class="c">{{.Text}}</td></tr>{{else}}<tr{{if eq .Kind "+"}} class="add"{{else if eq .Kind "-"}} class="del"{{end}}><td class="n">{{if .Old}}{{.Old}}{{end}}</td><td class="n">{{if .New}}{{.New}}{{end}}</td><td class="c">{{.Kind}}{{.Text}}</td></tr>{{end}}{{end}}</table>{{end}}</details>{{end}}</main>{{template "foot"}}{{end}}
+
+{{define "refs.html"}}{{template "head" .}}{{$r := .C.Repo.Name}}{{$c := .C}}<main id="main"><h1>{{t "Branches and tags"}}</h1><h2>{{t "Branches"}}</h2>
+<ul class="list panel">{{range .Branches}}<li><a class="grow mono" href="/{{$r}}/tree/{{path .Name}}">{{.Name}}</a>{{if eq .Name $c.Repo.Branch}}<small>{{t "main branch"}}</small>{{else if $c.CanWrite}}<a href="/{{$r}}/pulls/new?source={{.Name}}">{{t "Open a pull request"}}</a>{{end}}{{time .Time}}</li>{{end}}</ul>
+{{if .Tags}}<h2>{{t "Tags"}}</h2><ul class="list panel">{{range .Tags}}<li><a class="grow mono" href="/{{$r}}/tree/{{path .Name}}">{{.Name}}</a>{{time .Time}}</li>{{end}}</ul>{{end}}</main>{{template "foot"}}{{end}}

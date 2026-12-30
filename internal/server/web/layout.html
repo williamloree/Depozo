@@ -1,0 +1,41 @@
+{{define "head"}}<!doctype html>
+<html lang="{{lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{t .Title}}{{if .C.Repo.ID}} · {{.C.Repo.Name}}{{end}} · Depozo</title>
+<link rel="icon" href="/static/icon.svg">
+<link rel="stylesheet" href="/static/app.css?v={{.S.Version}}">
+<link rel="stylesheet" href="/static/code.css?v={{.S.Version}}">
+<script src="/static/app.js?v={{.S.Version}}" type="module"></script>
+</head>
+<body>
+<a class="skip" href="#main">{{t "Skip to content"}}</a>
+<header class="top"><div>
+<a class="brand" href="/"><i></i>Depozo</a>
+{{if and .C.Repo.ID (or .C.Lv .C.Repo.ReleasesPublic)}}<a class="mono" href="/{{.C.Repo.Name}}{{if not .C.Lv}}/releases{{end}}">{{.C.Repo.Name}}</a>{{end}}
+{{if .C.U}}<nav aria-label="{{t "Account"}}">
+{{if .C.U.IsOwner}}<a href="/members">{{t "Members"}}</a>{{end}}
+<a href="/account">{{.C.U.Name}}</a>
+<form method="post" action="/logout"><button class="link">{{t "Sign out"}}</button></form>
+</nav>{{end}}
+</div></header>
+{{if .C.Lv}}{{$r := .C.Repo.Name}}<nav class="tabs" aria-label="{{t "Repository"}}"><div>
+<a href="/{{$r}}"{{if eq .Tab "code"}} aria-current="page"{{end}}>{{t "Code"}}</a>
+<a href="/{{$r}}/issues"{{if eq .Tab "issue"}} aria-current="page"{{end}}>{{t "Issues"}}</a>
+<a href="/{{$r}}/pulls"{{if eq .Tab "pull"}} aria-current="page"{{end}}>{{t "Pull requests"}}</a>
+{{if .C.Repo.CI}}<a href="/{{$r}}/ci"{{if eq .Tab "ci"}} aria-current="page"{{end}}>CI</a>{{end}}
+<a href="/{{$r}}/releases"{{if eq .Tab "releases"}} aria-current="page"{{end}}>{{t "Releases"}}</a>
+{{if .C.CanAdmin}}<a href="/{{$r}}/settings"{{if eq .Tab "settings"}} aria-current="page"{{end}}>{{t "Settings"}}</a>{{end}}
+</div></nav>{{end}}
+{{end}}
+
+{{define "foot"}}</body></html>{{end}}
+
+{{define "state"}}<span class="state {{.}}">{{t .}}</span>{{end}}
+
+{{define "copy"}}<div class="copy"><input readonly value="{{.}}" aria-label="{{t "Text to copy"}}"><button type="button" class="quiet" data-copy="{{t "Copied"}}" hidden>{{t "Copy"}}</button></div>{{end}}
+
+{{define "runlink"}}{{if .Run}}<a href="/{{.Repo}}/ci/{{.Run.ID}}" class="state {{.Run.State}}">{{t .Run.State}}</a>{{end}}{{end}}
+
+{{define "error.html"}}{{template "head" .}}<main id="main"><h1>{{.Message}}</h1><p class="soft">{{t "Error %d" .Code}} · <a href="/">{{t "Back to the repositories"}}</a></p></main>{{template "foot"}}{{end}}
