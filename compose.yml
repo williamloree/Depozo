@@ -8,9 +8,11 @@ services:
       DEPOZO_URL: https://code.example.com
       DEPOZO_PAGES_DOMAIN: pages.example.com # optional
       DEPOZO_TLS: auto # remove it behind a proxy, and publish 8080 instead
+      # To run applications: remove DEPOZO_TLS and the ports above, Depozo starts Traefik on 80 and 443.
+      # DEPOZO_APPS: https://apps.example.com
     volumes:
       - depozo:/data
-      # Needed by CI only. It gives Depozo full control of this machine: remove it to do without CI.
+      # Needed by CI and environments. It gives Depozo full control of this machine: remove it to do without them.
       - /var/run/docker.sock:/var/run/docker.sock
 volumes:
   depozo:
