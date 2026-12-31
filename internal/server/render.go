@@ -119,12 +119,12 @@ func long(lang string, sec int64) string {
 	return tr(lang, "%d minutes", sec/60)
 }
 
-var french = strings.NewReplacer("GB", "Go", "MB", "Mo", "KB", "Ko", " B", " o", ".", ",")
+var frenchUnits = strings.NewReplacer("GB", "Go", "MB", "Mo", "KB", "Ko", " B", " o", ".", ",")
 
 // units writes a measure the way people of this language do.
 func units(lang, v string) string {
 	if lang == "fr" {
-		return french.Replace(v)
+		return frenchUnits.Replace(v)
 	}
 	return v
 }
