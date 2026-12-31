@@ -185,7 +185,7 @@ func (s *Server) pushed(ctx context.Context, repo store.Repo, before map[string]
 		if err := s.updatePulls(ctx, repo, b, after); err != nil {
 			slog.Error("pull requests", "repo", repo.Name, "err", err)
 		}
-		if err := s.CI.Queue(ctx, repo, b, after[b]); err != nil {
+		if _, err := s.CI.Queue(ctx, repo, b, after[b]); err != nil {
 			slog.Error("ci queue", "repo", repo.Name, "err", err)
 		}
 		if b == "pages" && repo.Pages {
@@ -194,4 +194,5 @@ func (s *Server) pushed(ctx context.Context, repo store.Repo, before map[string]
 			}
 		}
 	}
+	s.follow(ctx, repo)
 }

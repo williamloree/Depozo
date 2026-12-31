@@ -37,6 +37,7 @@ type Runner struct {
 	Git     func(repoID int64) gitx.Repo
 	Publish func(repoID int64, tar io.Reader) error
 	Hook    *http.Client
+	Passed  func(store.Run) // may be nil
 	wake    chan struct{}
 	mu      sync.Mutex
 	current int64
@@ -75,19 +76,19 @@ func (r *Runner) Wake() {
 	}
 }
 
-// Queue adds a run when the commit has a CI file.
-func (r *Runner) Queue(ctx context.Context, repo store.Repo, branch, sha string) error {
+// Queue adds a run when the commit has a CI file, and tells whether it did.
+func (r *Runner) Queue(ctx context.Context, repo store.Repo, branch, sha string) (bool, error) {
 	if !repo.CI {
-		return nil
+		return false, nil
 	}
 	if _, _, err := r.Git(repo.ID).Blob(ctx, sha, File, 1); err != nil {
-		return nil
+		return false, nil
 	}
 	if _, err := r.DB.Exec("INSERT INTO runs(repo_id, sha, branch, created_at) VALUES (?,?,?,?)", repo.ID, sha, branch, store.Now()); err != nil {
-		return err
+		return false, err
 	}
 	r.Wake()
-	return nil
+	return true, nil
 }
 
 func (r *Runner) Cancel(id int64) {
@@ -140,6 +141,9 @@ func (r *Runner) execute(parent context.Context, run store.Run) {
 	}
 	if _, err := r.DB.Exec("UPDATE runs SET state = ?, ended_at = ? WHERE id = ?", state, store.Now(), run.ID); err != nil {
 		slog.Error("ci", "run", run.ID, "err", err)
+	}
+	if state == "passed" && r.Passed != nil {
+		r.Passed(run)
 	}
 }
 
@@ -228,7 +232,7 @@ func (r *Runner) steps(ctx context.Context, run store.Run, out io.Writer) (err e
 		if i == 0 {
 			pr, pw := io.Pipe()
 			go func() { pw.CloseWithError(git.Archive(ctx, run.SHA, pw)) }()
-			err := r.Docker.CopyIn(ctx, last, pr)
+			err := r.Docker.CopyIn(ctx, last, "/work", pr)
 			pr.CloseWithError(errors.New("copy ended"))
 			if err != nil {
 				return err

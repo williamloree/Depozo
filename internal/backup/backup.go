@@ -15,7 +15,7 @@ import (
 	"github.com/williamloree/depozo/internal/store"
 )
 
-var folders = []string{"repos", "releases", "pages", "logs"}
+var folders = []string{"repos", "releases", "pages", "logs", "dumps"}
 
 // Write must run while pushes and uploads are paused.
 func Write(w io.Writer, db *store.DB, data string) error {

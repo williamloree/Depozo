@@ -122,6 +122,7 @@ func (s *Server) createPull(ctx context.Context, repo store.Repo, u *store.User,
 	if err != nil {
 		return none, err
 	}
+	defer s.follow(ctx, repo)
 	return it, git.KeepPull(ctx, fmt.Sprint(it.Number), head)
 }
 
@@ -358,6 +359,7 @@ func (s *Server) addComment(c *Ctx) error {
 }
 
 func (s *Server) changeState(ctx context.Context, repo store.Repo, u *store.User, lv auth.Level, n int64, open bool) (store.Item, error) {
+	defer s.follow(ctx, repo)
 	it, err := s.DB.Item(repo.ID, n, "")
 	if err != nil {
 		return it, err

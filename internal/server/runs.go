@@ -64,11 +64,15 @@ func (s *Server) runLog(c *Ctx) error {
 	if err != nil {
 		return err
 	}
+	return sendLog(c, s.CI.LogPath(run.ID), run.State)
+}
+
+func sendLog(c *Ctx, file, state string) error {
 	h := c.W.Header()
 	h.Set("Content-Type", "text/plain; charset=utf-8")
 	h.Set("Cache-Control", "no-store")
-	h.Set("X-Run-State", run.State)
-	f, err := os.Open(s.CI.LogPath(run.ID))
+	h.Set("X-Run-State", state)
+	f, err := os.Open(file)
 	if os.IsNotExist(err) {
 		return nil
 	} else if err != nil {
@@ -96,7 +100,7 @@ func (s *Server) rerun(c *Ctx) error {
 	if tip, err := s.git(c.Repo.ID).Branch(c.Context(), run.Branch); err != nil || tip != run.SHA {
 		return fail(409, "The branch has newer commits, or is gone")
 	}
-	if err := s.CI.Queue(c.Context(), c.Repo, run.Branch, run.SHA); err != nil {
+	if _, err := s.CI.Queue(c.Context(), c.Repo, run.Branch, run.SHA); err != nil {
 		return err
 	}
 	return c.Go("/" + c.Repo.Name + "/ci")

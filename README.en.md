@@ -2,13 +2,15 @@
 
 [Français](README.md)
 
-A small private Git forge for you and the people you trust. One container, about 10 MB of memory, and no database to install.
+Your code and your running applications, on your own server. A small private Git forge that also builds, starts and updates what is in each repository.
 
-![Repository page](assets/screenshots/depot.png)
+![Project dashboard](assets/screenshots/projet.png)
 
 - **Private repositories** over HTTPS, with access keys, invitations and rights per repository
 - **Pull requests** with line comments, approval, squash and a protected branch
 - **Issues** in Markdown
+- **Environments** (prod, dev, others): image build, copies, addresses, Postgres and Redis, logs, rollback
+- **Previews**: a temporary address per open pull request
 - **CI** from one short file: containers, secrets, Docker images, deployment webhook
 - **Releases** you can open to everyone while the code stays private
 - **A public web site** per repository, on its own subdomain
@@ -37,7 +39,7 @@ docker run -d --name depozo --restart unless-stopped \
 docker logs depozo
 ```
 
-Certificates come from Let's Encrypt. Leave out the `docker.sock` line if you do not want CI. There is a [compose.yml](compose.yml) too.
+Certificates come from Let's Encrypt. Leave out the `docker.sock` line if you want neither CI nor environments. There is a [compose.yml](compose.yml) too.
 
 **Behind a proxy** (Traefik, Caddy, Dokploy): remove `DEPOZO_TLS`, send the traffic to port 8080, and let the proxy handle HTTPS. Do not publish 8080 directly: Depozo trusts the `X-Forwarded-For` header there.
 
@@ -46,6 +48,7 @@ Certificates come from Let's Encrypt. Leave out the `docker.sock` line if you do
 | `DEPOZO_URL` | Public address, required |
 | `DEPOZO_TLS=auto` | Get certificates and listen on 80 and 443 |
 | `DEPOZO_PAGES_DOMAIN` | Domain of the published sites; without it, sites are off |
+| `DEPOZO_APPS` | Address under which environments live, like `https://apps.example.com`; without it, they are off |
 
 ## Command line
 
@@ -65,6 +68,16 @@ depozo backup > backup.tar.gz
 
 For Claude Code: `claude mcp add depozo -- depozo mcp`. The assistant can read, open issues and pull requests, and comment. It cannot merge, delete or change settings.
 
+## Environments
+
+Set `DEPOZO_APPS`, drop `DEPOZO_TLS` and the `-p` options: Depozo then starts Traefik, which takes ports 80 and 443 and handles HTTPS for everything, Depozo included. Use a server where nothing else needs these ports, and point `*.apps.example.com` at it.
+
+The owner lets a repository run programs in its settings. An environment comes from a Dockerfile (a plain web site needs none), a compose file, or a public image. Each push to its branch updates it, after CI if there is one. The new version replaces the old one only when it answers. With a volume there is a short cut, because the old version stops first. The last 5 versions are ready for a rollback.
+
+Depozo reads the compose file itself and refuses whatever would reach the server: its folders, privileged mode, the host network. Databases are given to the application in `DATABASE_URL` and `REDIS_URL`; Postgres is saved every night and 7 copies are kept. Other volumes are not in the backup.
+
+To try it on your computer: `docker compose -f compose.local.yml up --build`.
+
 ## CI
 
 CI is off until the owner turns it on for a repository. Then add `.depozo.yml`:
@@ -83,7 +96,8 @@ Steps share one folder and stop at the first failure, or after 30 minutes. One r
 
 ## Security
 
-- Mounting `docker.sock` gives Depozo control of the machine, and **anyone who can push to a repository with CI on can run programs on it and read that repository's secrets**. Turn it on for people you trust.
+- Mounting `docker.sock` gives Depozo control of the machine, and **anyone who can push to a repository allowed to run programs can use the machine and read that repository's secrets**. Turn it on for people you trust.
+- Neither CI steps, applications nor Traefik can reach Docker. Each environment has its own network, with access to the Internet and to the server's network. Anyone who has its address can see it.
 - Passwords use Argon2id, access keys are stored hashed, secrets are encrypted.
 - A backup contains the encryption key: store it somewhere safe.
 - `docker exec depozo depozo reset-password <name>` when someone is locked out.
@@ -96,6 +110,8 @@ docker run --rm -i -v depozo-new:/data ghcr.io/williamloree/depozo restore - < b
 
 ## What it does not do
 
+Several servers, private images from another registry, two deployments at once. HTTPS for environments has not been tried on a real server yet.
+
 SSH, forks, Git LFS, wikis, project boards, e-mail notifications, organisations. If you need these, Forgejo or GitLab will suit you better.
 
 ## Develop
@@ -105,7 +121,7 @@ Go 1.26 and git are enough.
 ```sh
 go run ./cmd/depozo serve --demo   # http://localhost:8080, invented data
 go test ./...
-DEPOZO_LIVE=1 go test ./internal/ci   # with a real Docker, on Linux or macOS
+DEPOZO_LIVE=1 go test ./...         # with a real Docker, on Linux or macOS
 sh scripts/bench.sh                # memory and page times
 ```
 

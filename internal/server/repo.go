@@ -28,7 +28,7 @@ import (
 
 func (s *Server) repoRoutes() []route {
 	return []route{
-		{"GET /{repo}", read, false, func(c *Ctx) error { return s.tree(c, c.Repo.Branch) }},
+		{"GET /{repo}", read, false, s.overview},
 		{"GET /{repo}/tree/{path...}", read, false, func(c *Ctx) error { return s.tree(c, c.R.PathValue("path")) }},
 		{"GET /{repo}/blob/{path...}", read, false, s.blob},
 		{"GET /{repo}/raw/{path...}", read, false, s.raw},
@@ -150,6 +150,15 @@ func (s *Server) createRepo(ctx context.Context, u *store.User, name, descriptio
 
 // dropRepo forgets a repository, then deletes its files.
 func (s *Server) dropRepo(id int64) error {
+	envs, err := s.DB.Envs(id)
+	if err != nil {
+		return err
+	}
+	for _, e := range envs {
+		if err := s.Deploys.Delete(context.Background(), e, 20*time.Second); err != nil {
+			return dockerErr(err)
+		}
+	}
 	logs, err := store.List(s.DB, func(r store.Scanner) (n int64, err error) { return n, r.Scan(&n) }, "SELECT id FROM runs WHERE repo_id = ?", id)
 	if err != nil {
 		return err
@@ -412,7 +421,15 @@ func (s *Server) settingsPage(c *Ctx) error {
 	if err != nil {
 		return err
 	}
-	return s.ok(c, "settings.html", "Settings", map[string]any{"Tab": "settings", "Access": access, "Users": users, "Secrets": secrets, "Branches": branches})
+	var sealed []byte
+	if err := s.DB.QueryRow("SELECT preview_vars FROM repos WHERE id = ?", c.Repo.ID).Scan(&sealed); err != nil {
+		return err
+	}
+	vars, err := s.Deploys.Vars(store.Env{Vars: sealed})
+	if err != nil {
+		return err
+	}
+	return s.ok(c, "settings.html", "Settings", map[string]any{"Tab": "settings", "PreviewVars": vars, "Access": access, "Users": users, "Secrets": secrets, "Branches": branches})
 }
 
 func (s *Server) back(c *Ctx, anchor string) error {
@@ -504,9 +521,15 @@ func (s *Server) saveWebhook(c *Ctx) error {
 }
 
 func (s *Server) saveCI(c *Ctx) error {
-	if _, err := s.DB.Exec("UPDATE repos SET ci_enabled = ? WHERE id = ?", c.Form("on") != "", c.Repo.ID); err != nil {
+	if c.Repo.CI = c.Form("on") != ""; !c.Repo.CI {
+		if err := s.stopEnvs(context.WithoutCancel(c.Context()), c.Repo); err != nil {
+			return err
+		}
+	}
+	if _, err := s.DB.Exec("UPDATE repos SET ci_enabled = ? WHERE id = ?", c.Repo.CI, c.Repo.ID); err != nil {
 		return err
 	}
+	s.follow(c.Context(), c.Repo)
 	return s.back(c, "ci")
 }
 

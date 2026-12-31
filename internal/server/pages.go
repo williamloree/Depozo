@@ -134,3 +134,15 @@ func (s *Server) serveSite(w http.ResponseWriter, r *http.Request, label string)
 	}
 	http.Error(w, "404 not found", 404)
 }
+
+// siteHosts are the names Traefik must send here.
+func (s *Server) siteHosts() []string {
+	if s.PagesDomain == "" {
+		return nil
+	}
+	hosts, _ := store.List(s.DB, func(r store.Scanner) (h string, err error) {
+		err = r.Scan(&h)
+		return h + "." + s.PagesDomain, err
+	}, "SELECT pages_host FROM repos WHERE pages_enabled = 1")
+	return hosts
+}

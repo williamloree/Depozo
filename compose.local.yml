@@ -1,0 +1,15 @@
+# To try Depozo with environments on your own computer: docker compose -f compose.local.yml up --build
+# Depozo answers on http://localhost:8080, the applications on http://<name>.apps.localhost:8000
+name: depozo-local
+services:
+  depozo:
+    build: .
+    ports: ["127.0.0.1:8080:8080"]
+    environment:
+      DEPOZO_URL: http://localhost:8080
+      DEPOZO_APPS: http://apps.localhost:8000
+    volumes:
+      - depozo:/data
+      - /var/run/docker.sock:/var/run/docker.sock
+volumes:
+  depozo:

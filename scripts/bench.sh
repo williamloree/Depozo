@@ -22,8 +22,8 @@ docker restart $name >/dev/null
 until curl -sf $url/healthz >/dev/null; do sleep 0.2; done
 echo "idle memory: $(docker stats --no-stream --format '{{.MemUsage}}' $name)"
 curl -s -o /dev/null -b bench.jar $url/account # wakes the session up
-for p in /repo-1 /repo-1/tree/main/dir1; do curl -s -o /dev/null -b bench.jar -w "%{time_starttransfer} %{http_code} first visit $p\n" $url$p; done
-for p in / /repo-1 /repo-1/commits/main '/repo-1/commits/main?page=150' /repo-1/tree/main/dir1 /repo-1/blob/main/dir1/file1.go /repo-1/commit/main /repo-1/issues; do
+for p in /repo-1 /repo-1/tree/main /repo-1/tree/main/dir1; do curl -s -o /dev/null -b bench.jar -w "%{time_starttransfer} %{http_code} first visit $p\n" $url$p; done
+for p in / /repo-1 /repo-1/tree/main /repo-1/commits/main '/repo-1/commits/main?page=150' /repo-1/tree/main/dir1 /repo-1/blob/main/dir1/file1.go /repo-1/commit/main /repo-1/issues; do
   for i in 1 2 3 4 5 6 7 8 9; do curl -s -o /dev/null -b bench.jar -w '%{time_starttransfer} %{http_code}\n' "$url$p"; done |
     sort -n | sed -n "5s|\$| $p|p"
 done

@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -32,6 +33,7 @@ type Config struct {
 	Data        string
 	URL         string // public address, without a trailing slash
 	PagesDomain string // empty turns sites off
+	AppsURL     string // like https://apps.example.com; empty turns environments off
 	TLS         bool
 	Addr        string
 	Version     string
@@ -39,19 +41,22 @@ type Config struct {
 
 type Server struct {
 	Config
-	DB     *store.DB
-	CI     *ci.Runner
-	box    *auth.Box
-	base   *url.URL
-	setup  string      // one-time key
-	owned  atomic.Bool // the owner exists, the key is dead
-	gate   sync.RWMutex
-	locks  sync.Map   // repo id -> *sync.Mutex
-	swap   sync.Mutex // site folders
-	tries  limiter
-	seen   treeCache
-	routes []route
-	root   http.Handler
+	DB      *store.DB
+	CI      *ci.Runner
+	Deploys *ci.Deployer
+	Apps    *url.URL   // nil when environments are off
+	track   sync.Mutex // one look at the branches at a time
+	box     *auth.Box
+	base    *url.URL
+	setup   string      // one-time key
+	owned   atomic.Bool // the owner exists, the key is dead
+	gate    sync.RWMutex
+	locks   sync.Map   // repo id -> *sync.Mutex
+	swap    sync.Mutex // site folders
+	tries   limiter
+	seen    treeCache
+	routes  []route
+	root    http.Handler
 }
 
 func New(conf Config) (*Server, error) {
@@ -67,10 +72,23 @@ func New(conf Config) (*Server, error) {
 	if conf.PagesDomain != "" && (conf.PagesDomain == base.Hostname() || strings.HasSuffix(base.Hostname(), "."+conf.PagesDomain)) {
 		return nil, errors.New("DEPOZO_PAGES_DOMAIN must not contain the address of Depozo itself, use pages." + base.Hostname())
 	}
+	var apps *url.URL
+	if conf.AppsURL != "" {
+		apps, err = url.Parse(strings.TrimRight(conf.AppsURL, "/"))
+		if err != nil || !(domainRe.MatchString(apps.Hostname()) || under(apps.Hostname(), "localhost")) || (apps.Scheme != "https" && apps.Scheme != "http") || apps.Path != "" || (apps.Scheme == "https" && apps.Port() != "") {
+			return nil, errors.New("DEPOZO_APPS must look like https://apps.example.com, or http://apps.localhost:8000 on your own computer")
+		}
+		if under(base.Hostname(), apps.Hostname()) || apps.Hostname() == conf.PagesDomain {
+			return nil, errors.New("DEPOZO_APPS needs its own domain, like https://apps." + base.Hostname())
+		}
+		if conf.TLS {
+			return nil, errors.New("with DEPOZO_APPS, Traefik handles HTTPS for Depozo too: remove DEPOZO_TLS and publish no port 80 or 443")
+		}
+	}
 	if conf.Data, err = filepath.Abs(conf.Data); err != nil {
 		return nil, err
 	}
-	for _, d := range []string{"repos", "releases", "pages", "logs"} {
+	for _, d := range []string{"repos", "releases", "pages", "logs", "dumps"} {
 		if err := os.MkdirAll(filepath.Join(conf.Data, d), 0o755); err != nil {
 			return nil, err
 		}
@@ -83,7 +101,7 @@ func New(conf Config) (*Server, error) {
 	if err := gitx.InstallHooks(filepath.Join(conf.Data, "hooks")); err != nil {
 		return nil, err
 	}
-	s := &Server{Config: conf, base: base}
+	s := &Server{Config: conf, base: base, Apps: apps}
 	if s.DB, err = store.Open(filepath.Join(conf.Data, "depozo.db")); err != nil {
 		return nil, err
 	}
@@ -104,6 +122,16 @@ func New(conf Config) (*Server, error) {
 	s.CI = &ci.Runner{
 		DB: s.DB, Docker: ci.NewDocker(), Box: s.box, LogDir: filepath.Join(conf.Data, "logs"), URL: conf.URL,
 		Label: auth.Hash("label" + string(key))[:12], Git: s.git, Publish: s.publish, Hook: netguard.Client(),
+	}
+	_, port, _ := net.SplitHostPort(conf.Addr)
+	s.Deploys = &ci.Deployer{
+		DB: s.DB, Docker: s.CI.Docker, Box: s.box, LogDir: s.CI.LogDir, DumpDir: filepath.Join(conf.Data, "dumps"), Label: s.CI.Label, Git: s.git,
+		Apps: apps, Host: base.Hostname(), Port: port, Token: auth.Hash("proxy" + string(key)), Sites: s.siteHosts,
+	}
+	s.CI.Passed = func(run store.Run) {
+		if repo, err := s.DB.RepoByID(run.RepoID); err == nil {
+			s.follow(context.Background(), repo)
+		}
 	}
 	s.build()
 	return s, nil
@@ -317,7 +345,7 @@ func (s *Server) ok(c *Ctx, tmpl, title string, data map[string]any) error {
 const csp = "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; img-src 'self' https: data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
 
 func (s *Server) build() {
-	s.routes = append(append(s.webRoutes(), s.repoRoutes()...), s.apiRoutes()...)
+	s.routes = slices.Concat(s.webRoutes(), s.repoRoutes(), s.envRoutes(), s.apiRoutes())
 	system, repos := http.NewServeMux(), http.NewServeMux()
 	for _, rt := range s.routes {
 		if strings.Contains(rt.pattern, " /{repo}") {
@@ -330,6 +358,7 @@ func (s *Server) build() {
 	system.HandleFunc("GET /robots.txt", func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte("User-agent: *\nDisallow: /\n"))
 	})
+	system.HandleFunc("GET /api/proxy", s.proxyConfig)
 	system.Handle("GET /static/{file}", static())
 	repos.HandleFunc("GET /{repo}/info/refs", s.gitRefs)
 	repos.HandleFunc("POST /{repo}/git-upload-pack", s.gitFetch)

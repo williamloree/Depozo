@@ -1,4 +1,4 @@
-// Package ci reads .depozo.yml and runs its steps in Docker containers.
+// Package ci runs what repositories hold in Docker containers: CI steps and environments.
 package ci
 
 import (

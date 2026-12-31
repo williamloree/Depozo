@@ -55,7 +55,7 @@ func dataDir() string {
 }
 
 func serve(ctx context.Context, args []string) error {
-	conf := server.Config{Data: dataDir(), URL: os.Getenv("DEPOZO_URL"), PagesDomain: os.Getenv("DEPOZO_PAGES_DOMAIN"), TLS: os.Getenv("DEPOZO_TLS") == "auto", Addr: ":8080", Version: version}
+	conf := server.Config{Data: dataDir(), URL: os.Getenv("DEPOZO_URL"), PagesDomain: os.Getenv("DEPOZO_PAGES_DOMAIN"), AppsURL: os.Getenv("DEPOZO_APPS"), TLS: os.Getenv("DEPOZO_TLS") == "auto", Addr: ":8080", Version: version}
 	demo := first(args) == "--demo"
 	if demo {
 		dir, err := os.MkdirTemp("", "depozo-demo-")

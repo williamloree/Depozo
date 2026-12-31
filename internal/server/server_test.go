@@ -27,7 +27,7 @@ func start(t *testing.T, data string) *Server {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := New(Config{Data: data, URL: "http://" + l.Addr().String(), PagesDomain: "pages.test"})
+	s, err := New(Config{Data: data, URL: "http://" + l.Addr().String(), PagesDomain: "pages.test", AppsURL: "http://apps.localhost"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -190,8 +190,14 @@ func TestAccess(t *testing.T) {
 		people[n].grant(repo, l)
 		rank[n] = l
 	}
+	if _, err := s.DB.Exec("INSERT INTO envs(repo_id, name, kind, branch, source, host, created_at) VALUES (?, 'prod', 'build', 'main', 'Dockerfile', 'secret', 0)", repo.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB.Exec("INSERT INTO deploys(env_id, sha, title, author, state, live, created_at) VALUES (1, 'abc', 'hello', 'boss', 'passed', 1, 0)"); err != nil {
+		t.Fatal(err)
+	}
 	param := regexp.MustCompile(`\{([a-z]+)(\.\.\.)?\}`)
-	values := map[string]string{"repo": "secret", "path": "main", "sha": "main", "n": "2", "id": "1", "tag": "v1", "file": "x", "key": "k"}
+	values := map[string]string{"repo": "secret", "path": "main", "sha": "main", "n": "2", "id": "1", "tag": "v1", "file": "x", "key": "k", "env": "prod"}
 	checked := 0
 	for _, rt := range s.routes {
 		method, path, _ := strings.Cut(rt.pattern, " ")
@@ -219,7 +225,8 @@ func TestAccess(t *testing.T) {
 			switch {
 			case want == 303 && (res.StatusCode != 303 || !strings.HasPrefix(res.Header.Get("Location"), "/login")), want > 0 && res.StatusCode != want:
 				t.Errorf("%s as %s: got %d, want %d", rt.pattern, who, res.StatusCode, want)
-			case want == 0 && (res.StatusCode == 401 || res.StatusCode == 403 || res.StatusCode >= 500 || strings.HasPrefix(res.Header.Get("Location"), "/login")):
+			case want == 0 && (res.StatusCode == 401 || res.StatusCode == 403 || res.StatusCode >= 500 && res.StatusCode != 502 || // 502: this computer has no Docker
+				strings.HasPrefix(res.Header.Get("Location"), "/login")):
 				t.Errorf("%s as %s: refused with %d", rt.pattern, who, res.StatusCode)
 			case want > 0 && who != "reader" && who != "writer" && who != "admin" && strings.Contains(body, "hello"):
 				t.Errorf("%s as %s: content leaked", rt.pattern, who)

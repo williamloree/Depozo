@@ -70,7 +70,7 @@ func TestLive(t *testing.T) {
 		git("add", "-A")
 		git("commit", "-qm", "x")
 		git("push", "-q", string(bare), "main")
-		if err := r.Queue(ctx, repo, "main", git("rev-parse", "HEAD")); err != nil {
+		if _, err := r.Queue(ctx, repo, "main", git("rev-parse", "HEAD")); err != nil {
 			t.Fatal(err)
 		}
 		var state string

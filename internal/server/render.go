@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"slices"
 	"strings"
 	"time"
 
@@ -74,6 +75,7 @@ var templates = func() map[string]*template.Template {
 			"join":  path.Join,
 			"icon":  icon, "avatar": avatar, "crumbs": crumbs, "fid": fileID, "took": took, "stateIcon": stateIcon,
 			"add": func(a, b int) int { return a + b },
+			"has": func(list []string, s string) bool { return slices.Contains(list, s) },
 			"dict": func(kv ...any) map[string]any {
 				m := map[string]any{}
 				for i := 0; i+1 < len(kv); i += 2 {

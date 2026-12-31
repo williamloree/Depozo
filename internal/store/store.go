@@ -59,6 +59,26 @@ CREATE TABLE releases (
 CREATE TABLE assets (
   id INTEGER PRIMARY KEY, release_id INTEGER NOT NULL REFERENCES releases(id) ON DELETE CASCADE, name TEXT NOT NULL,
   size INTEGER NOT NULL, sha256 TEXT NOT NULL, UNIQUE (release_id, name));
+`, `
+ALTER TABLE repos ADD COLUMN previews INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE repos ADD COLUMN preview_vars BLOB;
+CREATE TABLE envs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, repo_id INTEGER NOT NULL REFERENCES repos(id) ON DELETE CASCADE, name TEXT NOT NULL,
+  pull INTEGER NOT NULL DEFAULT 0, kind TEXT NOT NULL, branch TEXT NOT NULL, source TEXT NOT NULL, service TEXT NOT NULL DEFAULT '',
+  port INTEGER NOT NULL DEFAULT 0, host TEXT NOT NULL UNIQUE, domain TEXT NOT NULL DEFAULT '', replicas INTEGER NOT NULL DEFAULT 1,
+  memory INTEGER NOT NULL DEFAULT 512, folders TEXT NOT NULL DEFAULT '', vars BLOB, stopped INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL, UNIQUE (repo_id, name));
+CREATE UNIQUE INDEX envs_domain ON envs(domain) WHERE domain <> '';
+CREATE TABLE deploys (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, env_id INTEGER NOT NULL REFERENCES envs(id) ON DELETE CASCADE, sha TEXT NOT NULL,
+  title TEXT NOT NULL, author TEXT NOT NULL, origin INTEGER NOT NULL DEFAULT 0, images TEXT NOT NULL DEFAULT '{}',
+  service TEXT NOT NULL DEFAULT '', port INTEGER NOT NULL DEFAULT 0, replicas INTEGER NOT NULL DEFAULT 1,
+  state TEXT NOT NULL DEFAULT 'queued', live INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, started_at INTEGER, ended_at INTEGER);
+CREATE INDEX deploys_env ON deploys(env_id);
+CREATE UNIQUE INDEX one_live ON deploys(env_id) WHERE live = 1;
+CREATE TABLE databases (
+  env_id INTEGER NOT NULL REFERENCES envs(id) ON DELETE CASCADE, kind TEXT NOT NULL, password BLOB NOT NULL,
+  PRIMARY KEY (env_id, kind)) WITHOUT ROWID;
 `}
 
 type DB struct{ *sql.DB }
@@ -154,13 +174,14 @@ type Repo struct {
 	PagesHost       string `json:"pages_host"`
 	Webhook         []byte `json:"-"`
 	PushedAt        int64  `json:"pushed_at"`
+	Previews        bool   `json:"previews"`
 }
 
-const RepoCols = "r.id, r.name, r.description, r.branch, r.protected, r.require_approval, r.ci_enabled, r.releases_public, r.pages_enabled, r.pages_host, r.webhook, COALESCE(r.pushed_at, 0)"
+const RepoCols = "r.id, r.name, r.description, r.branch, r.protected, r.require_approval, r.ci_enabled, r.releases_public, r.pages_enabled, r.pages_host, r.webhook, COALESCE(r.pushed_at, 0), r.previews"
 
 func ScanRepo(s Scanner) (Repo, error) {
 	var r Repo
-	return r, s.Scan(&r.ID, &r.Name, &r.Description, &r.Branch, &r.Protected, &r.RequireApproval, &r.CI, &r.ReleasesPublic, &r.Pages, &r.PagesHost, &r.Webhook, &r.PushedAt)
+	return r, s.Scan(&r.ID, &r.Name, &r.Description, &r.Branch, &r.Protected, &r.RequireApproval, &r.CI, &r.ReleasesPublic, &r.Pages, &r.PagesHost, &r.Webhook, &r.PushedAt, &r.Previews)
 }
 
 func (db *DB) Repo(name string) (Repo, error) {
@@ -208,7 +229,7 @@ func (db *DB) Items(repo int64, kind string, open bool) ([]Item, error) {
 }
 
 func (db *DB) OpenPulls(repo int64, branch string) ([]Item, error) {
-	return List(db, scanItem, itemQuery+"AND i.kind = 'pull' AND i.state = 'open' AND (p.source = ? OR p.target = ?)", repo, branch, branch)
+	return List(db, scanItem, itemQuery+"AND i.kind = 'pull' AND i.state = 'open' AND (? = '' OR p.source = ? OR p.target = ?)", repo, branch, branch, branch)
 }
 
 type Comment struct {
@@ -288,4 +309,62 @@ func (db *DB) Releases(repo int64) ([]Release, error) {
 // IsUnique reports whether err is a uniqueness violation.
 func IsUnique(err error) bool {
 	return err != nil && strings.Contains(err.Error(), "UNIQUE constraint failed")
+}
+
+// Env is a running copy of a repository: production, development, or the preview of a pull request.
+type Env struct {
+	ID, RepoID int64
+	Name       string
+	Pull       int64  // a preview belongs to this pull request
+	Kind       string // build, compose or image
+	Branch     string // empty for an image
+	Source     string // Dockerfile, compose file or image name
+	Service    string // compose service that receives visitors
+	Port       int    // 0 asks the image
+	Host       string // first part of the address
+	Domain     string // extra full address
+	Replicas   int
+	Memory     int    // MB per container
+	Folders    string // kept between versions, one per line
+	Vars       []byte
+	Stopped    bool
+}
+
+const EnvQuery = "SELECT e.id, e.repo_id, e.name, e.pull, e.kind, e.branch, e.source, e.service, e.port, e.host, e.domain, e.replicas, e.memory, e.folders, e.vars, e.stopped FROM envs e "
+
+func ScanEnv(s Scanner) (Env, error) {
+	var e Env
+	return e, s.Scan(&e.ID, &e.RepoID, &e.Name, &e.Pull, &e.Kind, &e.Branch, &e.Source, &e.Service, &e.Port, &e.Host, &e.Domain, &e.Replicas, &e.Memory, &e.Folders, &e.Vars, &e.Stopped)
+}
+
+// Envs lists production first, previews last.
+func (db *DB) Envs(repo int64) ([]Env, error) {
+	return List(db, ScanEnv, EnvQuery+"WHERE e.repo_id = ? ORDER BY e.pull, e.id", repo)
+}
+
+// Deploy is one attempt to put a version online.
+type Deploy struct {
+	ID, EnvID int64
+	SHA       string // empty for an image
+	Title     string
+	Author    string
+	Origin    int64  // reuses the images of this deployment
+	Images    string // JSON, service to image
+	Service   string
+	Port      int
+	Replicas  int
+	State     string // queued, running, passed, failed or skipped
+	Live      bool
+	CreatedAt int64
+	StartedAt int64
+	EndedAt   int64
+}
+
+func (d Deploy) Done() bool { return d.State != "queued" && d.State != "running" }
+
+const DeployQuery = "SELECT d.id, d.env_id, d.sha, d.title, d.author, d.origin, d.images, d.service, d.port, d.replicas, d.state, d.live, d.created_at, COALESCE(d.started_at,0), COALESCE(d.ended_at,0) FROM deploys d "
+
+func ScanDeploy(s Scanner) (Deploy, error) {
+	var d Deploy
+	return d, s.Scan(&d.ID, &d.EnvID, &d.SHA, &d.Title, &d.Author, &d.Origin, &d.Images, &d.Service, &d.Port, &d.Replicas, &d.State, &d.Live, &d.CreatedAt, &d.StartedAt, &d.EndedAt)
 }

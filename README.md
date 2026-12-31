@@ -2,7 +2,7 @@
 
 <h1 align="center">Depozo</h1>
 
-<p align="center">Ton GitHub privé, sur ton serveur : dépôts, pull requests, issues, CI, releases et sites. Un seul conteneur, environ 10 Mo de mémoire.</p>
+<p align="center">Ton code et tes applications en ligne, sur ton serveur : dépôts, pull requests, issues, CI, releases, et des environnements qui se mettent à jour à chaque push.</p>
 
 <p align="center">
   <img alt="Go" src="https://img.shields.io/badge/Go-1.26-00add8?logo=go&logoColor=white">
@@ -15,11 +15,13 @@
 
 <p align="center">Fait par William Loree. · <a href="README.en.md">English</a></p>
 
-![La page d'un dépôt dans Depozo, avec des données d'exemple : les onglets avec le nombre d'issues et de pull requests ouvertes, le bouton Cloner, le dernier commit de chaque fichier, le README, et à droite la description et la dernière release.](assets/screenshots/depot.png)
+![Le tableau de bord d'un projet dans Depozo, avec des données d'exemple : le menu à gauche, les environnements prod, dev et pr-1 avec leur adresse et leur version, puis les derniers commits.](assets/screenshots/projet.png)
 
 Depozo garde ton code chez toi, pour toi et les proches que tu invites. Le serveur, la ligne de commande et le serveur MCP sont un seul programme. Il n'y a pas de base de données à installer : tout tient dans un volume Docker.
 
 Le code reste toujours privé. Tu peux quand même ouvrir au public les releases d'un dépôt, pour que tout le monde télécharge ton appli, ou publier son site sur un sous-domaine.
+
+Un dépôt peut aussi faire tourner son application : Depozo construit l'image, la démarre en une ou plusieurs copies, lui donne une adresse avec [Traefik](https://traefik.io) et la remplace à chaque push.
 
 ## Essayer
 
@@ -44,13 +46,23 @@ docker logs depozo-essai   # le lien qui crée ton compte
 
 3. Ouvre le lien affiché par `docker logs depozo` : il crée le compte propriétaire et ne sert qu'une fois.
 
-La ligne `docker.sock` ne sert qu'à la CI : retire-la si tu n'en veux pas. Avec Docker Compose, pars de [compose.yml](compose.yml).
+La ligne `docker.sock` sert à la CI et aux environnements : retire-la si tu n'en veux pas. Avec Docker Compose, pars de [compose.yml](compose.yml).
 
 | Variable | Rôle |
 |---|---|
 | `DEPOZO_URL` | L'adresse publique. Obligatoire. |
 | `DEPOZO_TLS=auto` | Depozo obtient ses certificats Let's Encrypt et écoute sur 80 et 443. |
 | `DEPOZO_PAGES_DOMAIN` | Le domaine des sites publiés. Sans lui, les sites sont éteints. |
+| `DEPOZO_APPS` | L'adresse sous laquelle vivent les environnements, comme `https://apps.exemple.fr`. Sans elle, ils sont éteints. |
+
+**Avec les environnements**, Depozo lance lui-même Traefik, qui prend les ports 80 et 443 et gère le HTTPS de tout, Depozo compris. Il faut un serveur où rien d'autre n'utilise ces ports, et `*.apps.exemple.fr` qui pointe vers lui :
+
+```sh
+docker run -d --name depozo --restart unless-stopped -v depozo:/data \
+  -v /var/run/docker.sock:/var/run/docker.sock \
+  -e DEPOZO_URL=https://code.exemple.fr -e DEPOZO_APPS=https://apps.exemple.fr \
+  ghcr.io/williamloree/depozo
+```
 
 **Derrière un proxy** (Traefik, Caddy, Dokploy) : retire `DEPOZO_TLS`, envoie le trafic sur le port 8080 et laisse le proxy gérer le HTTPS. Ne publie pas le port 8080 directement : Depozo y fait confiance à l'en-tête `X-Forwarded-For`.
 
@@ -74,6 +86,8 @@ C'est tout : `git push` et `git pull` marchent ensuite sans rien régler.
 | **Proches** | Un lien d'invitation, puis un droit par dépôt : lecture, écriture ou gestion. |
 | **Pull requests** | Commentaires par ligne, approbation, fusion ou squash, branche principale protégée. |
 | **Issues** | En Markdown, avec discussion. |
+| **Environnements** | Prod, dev et autres, chacun sur sa branche. Copies multiples, bases de données, journaux, retour arrière. |
+| **Aperçus** | Une adresse temporaire par pull request ouverte. |
 | **CI** | Un fichier court, des étapes dans Docker, des secrets masqués dans le journal. |
 | **Releases** | Notes, fichiers et SHA-256, publics si tu le veux. |
 | **Sites** | La branche `pages`, ou un dossier produit par la CI. |
@@ -82,7 +96,7 @@ C'est tout : `git push` et `git pull` marchent ensuite sans rien régler.
 
 L'interface est en français et en anglais, claire ou sombre selon ton système.
 
-![Une pull request : les onglets Discussion, Commits et Changements, un commentaire posé sur la ligne 6 de main.go, puis les boutons Fusionner, Fusionner en un seul commit et Approuver.](assets/screenshots/pull-request.png)
+![Une pull request : le lien vers son aperçu en ligne, les onglets Discussion, Commits et Changements, puis les boutons Fusionner et Fusionner en un seul commit.](assets/screenshots/pull-request.png)
 
 ### En ligne de commande
 
@@ -104,6 +118,18 @@ claude mcp add depozo -- depozo mcp
 ```
 
 L'assistant peut lire le code, les discussions et les journaux de CI, ouvrir des issues et des pull requests, et commenter. Il ne peut ni fusionner, ni supprimer, ni changer un réglage.
+
+### Les environnements
+
+Le propriétaire autorise un dépôt à lancer des programmes, dans ses réglages. Ensuite, « Créer l'environnement de production » propose trois sources :
+
+- **Dockerfile** : Depozo construit l'image. Un simple site avec un `index.html` n'en a pas besoin.
+- **Fichier compose** : plusieurs conteneurs. Depozo lit lui-même le fichier et refuse ce qui toucherait au serveur : dossiers de la machine, mode privilégié, réseau de l'hôte. Les ports ne sont pas ouverts, tout passe par l'adresse.
+- **Image toute faite** : Umami, Kaneo, Uptime Kuma et n8n sont préréglés, toute image publique marche aussi.
+
+Chaque push sur la branche met l'environnement à jour, après la CI si le dépôt en a une. La nouvelle version démarre à côté de l'ancienne et ne la remplace que si elle répond. Avec des dossiers à garder ou un volume, il y a une courte coupure : l'ancienne s'arrête d'abord. Les 5 dernières versions restent prêtes pour un retour arrière.
+
+Postgres et Redis s'ajoutent en cochant une case. L'application trouve leur adresse dans `DATABASE_URL` et `REDIS_URL`. Postgres est sauvegardé chaque nuit, 7 copies sont gardées.
 
 ### La CI
 
@@ -136,6 +162,8 @@ Pour restaurer, pars d'un volume vide :
 docker run --rm -i -v depozo-neuf:/data ghcr.io/williamloree/depozo restore - < sauvegarde.tar.gz
 ```
 
+Après une restauration sur un nouveau serveur, déploie chaque environnement une fois, puis restaure sa base depuis sa page. Les dossiers gardés et les volumes ne sont pas dans la sauvegarde.
+
 Pour publier une version : pousser un tag `v…` sur ce dépôt. GitHub construit la ligne de commande et l'image.
 
 ## Comment ça marche
@@ -145,7 +173,7 @@ Pour publier une version : pousser un tag `v…` sur ce dépôt. GitHub construi
 | `cmd/depozo` | Le programme : serveur, ligne de commande et mode démo |
 | `internal/server` | Pages, API, Git par HTTPS, sites et releases |
 | `internal/gitx` | Lance le vrai `git` : lecture, fusion, import |
-| `internal/ci` | Lit `.depozo.yml` et pilote Docker |
+| `internal/ci` | Pilote Docker : CI, environnements, Traefik et bases |
 | `internal/auth` | Mots de passe, clés, chiffrement et calcul des droits |
 | `internal/store` | La base SQLite |
 | `internal/backup` | Sauvegarde et restauration |
@@ -159,21 +187,24 @@ Pour publier une version : pousser un tag `v…` sur ce dépôt. GitHub construi
 | | Mesure |
 |---|---|
 | Mémoire au repos | 10 Mo |
-| Mémoire après usage | 14 Mo |
-| Page d'un dépôt de 10 000 commits | 14 à 18 ms (85 ms à la première visite) |
-| Page la plus lente ensuite (commits, page 150) | 50 ms |
-| Style, script et icônes de l'interface | 27 Ko, sans framework |
+| Mémoire après usage | 15 Mo |
+| Traefik, si les environnements sont allumés | 16 Mo de plus |
+| Tableau de bord d'un dépôt de 10 000 commits | 15 ms |
+| Son code | 25 ms (122 ms à la première visite) |
+| Page la plus lente ensuite (commits, page 150) | 69 ms |
+| Style, script et icônes de l'interface | 34 Ko, sans framework |
 | Image Docker | 45 Mo |
 
-Relevés le 30/12/2026 sur une seule machine (Docker Desktop, Windows 11), avec 50 dépôts : à titre indicatif. Refais-les avec `scripts/bench.sh`.
+Relevés le 31/12/2026 sur une seule machine (Docker Desktop, Windows 11), avec 50 dépôts : à titre indicatif. Refais-les avec `scripts/bench.sh`.
 
 ## Sécurité
 
-- **CI** : toute personne qui peut pousser dans un dépôt dont la CI est allumée peut lancer des programmes sur ton serveur et lire les secrets de ce dépôt. Ne l'allume qu'avec des gens de confiance.
-- **docker.sock** : ce fichier donne à Depozo le contrôle de Docker, donc de la machine. Les étapes de CI n'y ont pas accès.
+- **Programmes** : toute personne qui peut pousser dans un dépôt autorisé peut lancer des programmes sur ton serveur et lire les secrets de ce dépôt. Ne l'allume qu'avec des gens de confiance.
+- **docker.sock** : ce fichier donne à Depozo le contrôle de Docker, donc de la machine. Les étapes de CI et les applications n'y ont pas accès, Traefik non plus.
+- **Applications** : une application en ligne est visible par toute personne qui a son adresse. Chaque environnement a son réseau, mais il peut joindre Internet et le réseau du serveur.
 - **Mots de passe** : hachés avec Argon2id. Les clés d'accès sont hachées, les secrets chiffrés.
 - **Sauvegarde** : elle contient la clé de chiffrement. Garde-la en lieu sûr.
-- **Réseau** : Let's Encrypt pour les certificats, ton adresse de déploiement, les imports que tu demandes, et les images Docker de ta CI. Aucune télémétrie.
+- **Réseau** : Let's Encrypt pour les certificats, ton adresse de déploiement, les imports que tu demandes, et les images Docker de ta CI et de tes environnements. Aucune télémétrie.
 
 Quelqu'un a perdu son mot de passe ? `docker exec depozo depozo reset-password <nom>`
 
@@ -184,7 +215,8 @@ Il faut Go 1.26 et `git`.
 ```sh
 go run ./cmd/depozo serve --demo      # http://localhost:8080, données inventées
 go vet ./... && go test ./...
-DEPOZO_LIVE=1 go test ./internal/ci   # avec un vrai Docker, sous Linux ou macOS
+DEPOZO_LIVE=1 go test ./...           # avec un vrai Docker, sous Linux ou macOS
+docker compose -f compose.local.yml up --build   # avec les environnements, sur http://*.apps.localhost:8000
 docker build -t depozo .
 ```
 
@@ -193,7 +225,9 @@ Les spécifications, écrites avec [Spec Kit](https://github.com/github/spec-kit
 ## Limites connues
 
 - Première version : les gros envois derrière un proxy et l'appel de déploiement n'ont pas encore été essayés en conditions réelles.
-- Une seule exécution de CI à la fois.
+- Les environnements n'ont tourné qu'en local : leur HTTPS n'a pas encore été essayé sur un vrai serveur.
+- Une seule exécution de CI et un seul déploiement à la fois. Un seul serveur, une trentaine d'environnements avec les réglages d'origine de Docker.
+- Pas d'images privées venant d'un autre registre.
 - L'import reprend le code, pas les issues ni les pull requests.
 - Pas de SSH, de forks, de Git LFS, de wiki, de tableaux de projet ni d'e-mails. Si tu en as besoin, regarde [Forgejo](https://forgejo.org) ou GitLab.
 

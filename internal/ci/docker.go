@@ -16,7 +16,7 @@ import (
 
 const Socket = "/var/run/docker.sock"
 
-// Docker is the small part of the Docker Engine API that CI needs.
+// Docker is the small part of the Docker Engine API that CI and environments need.
 type Docker struct {
 	Base string
 	HTTP *http.Client
@@ -132,7 +132,8 @@ type container struct {
 	Image, Label, Volume string
 	Script               string
 	Env                  []string
-	Socket               bool // only for Depozo's own fixed build command, never for a step
+	Args                 []string // the script's "$@"
+	Socket               bool     // only for Depozo's own fixed build command, never for a step
 }
 
 func (d *Docker) Create(ctx context.Context, c container) (string, error) {
@@ -147,14 +148,14 @@ func (d *Docker) Create(ctx context.Context, c container) (string, error) {
 	}
 	var out struct{ ID string }
 	err := d.call(ctx, "POST", "/containers/create", map[string]any{
-		"Image": c.Image, "Entrypoint": []string{"sh", "-ec"}, "Cmd": []string{c.Script}, "Env": c.Env, "User": "0:0",
+		"Image": c.Image, "Entrypoint": []string{"sh", "-ec"}, "Cmd": append([]string{c.Script, "sh"}, c.Args...), "Env": c.Env, "User": "0:0",
 		"WorkingDir": "/work", "Labels": map[string]string{"depozo": c.Label}, "HostConfig": host,
 	}, &out)
 	return out.ID, err
 }
 
-func (d *Docker) CopyIn(ctx context.Context, id string, tar io.Reader) error {
-	res, err := d.do(ctx, "PUT", "/containers/"+id+"/archive?path=/work", tar, "application/x-tar")
+func (d *Docker) CopyIn(ctx context.Context, id, dir string, tar io.Reader) error {
+	res, err := d.do(ctx, "PUT", "/containers/"+id+"/archive?path="+url.QueryEscape(dir), tar, "application/x-tar")
 	if err != nil {
 		return err
 	}
@@ -175,20 +176,50 @@ func (d *Docker) Run(ctx context.Context, id string, w io.Writer) (int, error) {
 		return 0, err
 	}
 	defer logs.Close()
-	for {
-		var head [8]byte
-		if _, err := io.ReadFull(logs, head[:]); err == io.EOF {
-			break
-		} else if err != nil {
-			return 0, err
-		}
-		if _, err := io.CopyN(w, logs, int64(binary.BigEndian.Uint32(head[4:]))); err != nil {
-			return 0, err
-		}
+	if err := split(logs, w, w); err != nil {
+		return 0, err
 	}
 	var out struct{ StatusCode int }
 	err = d.call(ctx, "POST", "/containers/"+id+"/wait", nil, &out)
 	return out.StatusCode, err
+}
+
+// split separates the two outputs that Docker sends in one stream.
+func split(r io.Reader, stdout, stderr io.Writer) error {
+	for {
+		var head [8]byte
+		if _, err := io.ReadFull(r, head[:]); err == io.EOF {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		w := stdout
+		if head[0] == 2 {
+			w = stderr
+		}
+		if _, err := io.CopyN(w, r, int64(binary.BigEndian.Uint32(head[4:]))); err != nil {
+			return err
+		}
+	}
+}
+
+// Exec runs a command in a running container and returns its exit code.
+func (d *Docker) Exec(ctx context.Context, id string, stdout, stderr io.Writer, cmd ...string) (int, error) {
+	var ex struct{ ID string }
+	if err := d.call(ctx, "POST", "/containers/"+id+"/exec", map[string]any{"AttachStdout": true, "AttachStderr": true, "Cmd": cmd}, &ex); err != nil {
+		return 0, err
+	}
+	out, err := d.do(ctx, "POST", "/exec/"+ex.ID+"/start", strings.NewReader(`{"Detach":false,"Tty":false}`), "application/json")
+	if err != nil {
+		return 0, err
+	}
+	defer out.Close()
+	if err := split(out, stdout, stderr); err != nil {
+		return 0, err
+	}
+	var st struct{ ExitCode int }
+	err = d.call(ctx, "GET", "/exec/"+ex.ID+"/json", nil, &st)
+	return st.ExitCode, err
 }
 
 func (d *Docker) Remove(ctx context.Context, id string) error {

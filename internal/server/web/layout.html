@@ -11,32 +11,31 @@
 </head>
 <body>
 <a class="skip" href="#main">{{t "Skip to content"}}</a>
-{{$inside := and .C.Repo.ID (or .C.Lv .C.Repo.ReleasesPublic)}}{{$r := .C.Repo.Name}}<header class="top"><div>
-<a class="brand" href="/"><i></i><span>Depozo</span></a>
-{{if $inside}}<span class="soft" aria-hidden="true">/</span><a class="here" href="/{{$r}}{{if not .C.Lv}}/releases{{end}}">{{$r}}</a><span class="pill">{{icon "lock"}}{{t "Private"}}</span>{{end}}
-{{if .C.U}}<nav aria-label="{{t "Account"}}">
-<details class="menu end"><summary class="btn quiet" aria-label="{{t "New"}}">{{icon "plus"}}{{icon "down"}}</summary><div class="drop">
-{{if .C.Lv}}<a href="/{{$r}}/issues/new">{{icon "issue"}}{{t "New issue"}}</a>{{if .C.CanWrite}}<a href="/{{$r}}/pulls/new">{{icon "pull"}}{{t "New pull request"}}</a>{{end}}<hr>{{end}}
-<a href="/new">{{icon "repo"}}{{t "New repository"}}</a><a href="/new#import">{{icon "download"}}{{t "Import a repository"}}</a></div></details>
-<details class="menu end"><summary class="who" aria-label="{{t "Account"}} {{.C.U.Name}}">{{avatar .C.U.Name}}{{icon "down"}}</summary><div class="drop">
-<p>{{t "Signed in as"}} <b>{{.C.U.Name}}</b></p><hr>
+{{$r := .C.Repo.Name}}{{$tab := .Tab}}<header class="rail"><div class="row"><a class="brand" href="/"><i></i><span>Depozo</span></a>
+{{if .C.U}}<details class="menu end push"><summary class="btn quiet" aria-label="{{t "New"}}">{{icon "plus"}}</summary><div class="drop">
+{{if .C.Lv}}<a href="/{{$r}}/issues/new">{{icon "issue"}}{{t "New issue"}}</a>{{if .C.CanWrite}}<a href="/{{$r}}/pulls/new">{{icon "pull"}}{{t "New pull request"}}</a>{{end}}{{if .C.CanAdmin}}<a href="/{{$r}}/env/new">{{icon "box"}}{{t "New environment"}}</a>{{end}}<hr>{{end}}
+<a href="/new">{{icon "repo"}}{{t "New repository"}}</a><a href="/new#import">{{icon "download"}}{{t "Import a repository"}}</a></div></details>{{end}}</div>
+{{if .C.Lv}}{{$n := .S.Count .C.Repo.ID}}<nav class="go" aria-label="{{t "Repository"}}"><a class="up" href="/">{{icon "back"}}{{t "Repositories"}}</a><p class="here cut">{{$r}}</p>
+<a href="/{{$r}}"{{if eq $tab "overview"}} aria-current="page"{{end}}>{{icon "board"}}{{t "Overview"}}</a>
+<a href="/{{$r}}/tree/{{path .C.Repo.Branch}}"{{if eq $tab "code"}} aria-current="page"{{end}}>{{icon "code"}}{{t "Code"}}</a>
+<a href="/{{$r}}/issues"{{if eq $tab "issue"}} aria-current="page"{{end}}>{{icon "issue"}}{{t "Issues"}}{{with $n.Issues}}<b class="n">{{.}}</b>{{end}}</a>
+<a href="/{{$r}}/pulls"{{if eq $tab "pull"}} aria-current="page"{{end}}>{{icon "pull"}}{{t "Pull requests"}}{{with $n.Pulls}}<b class="n">{{.}}</b>{{end}}</a>
+{{if .C.Repo.CI}}<a href="/{{$r}}/ci"{{if eq $tab "ci"}} aria-current="page"{{end}}>{{icon "ci"}}CI</a>{{end}}
+<a href="/{{$r}}/releases"{{if eq $tab "releases"}} aria-current="page"{{end}}>{{icon "tag"}}{{t "Releases"}}</a>
+{{if .C.CanAdmin}}<a href="/{{$r}}/settings"{{if eq $tab "settings"}} aria-current="page"{{end}}>{{icon "settings"}}{{t "Settings"}}</a>{{end}}
+{{with .S.Envs .C.Repo.ID}}<p class="part">{{t "Environments"}}</p>{{range .}}<a href="/{{$r}}/env/{{.Name}}"{{if eq $tab (printf "env:%s" .Name)}} aria-current="page"{{end}}><i class="lamp {{.State}}"></i><span class="cut">{{.Name}}</span><small>{{t .State}}</small></a>{{end}}{{end}}</nav>
+{{else if .C.U}}<nav class="go" aria-label="Depozo"><a href="/"{{if eq .Title "Repositories"}} aria-current="page"{{end}}>{{icon "repo"}}{{t "Repositories"}}</a>{{if .C.U.IsOwner}}<a href="/members"{{if eq .Title "Members"}} aria-current="page"{{end}}>{{icon "people"}}{{t "Members"}}</a>{{end}}<a href="/account"{{if eq .Title "Account"}} aria-current="page"{{end}}>{{icon "key"}}{{t "Account and keys"}}</a></nav>{{end}}
+{{if .C.U}}<details class="menu me"><summary class="who" aria-label="{{t "Account"}} {{.C.U.Name}}">{{avatar .C.U.Name}}<span class="cut">{{.C.U.Name}}</span>{{icon "down"}}</summary><div class="drop">
 <a href="/account">{{icon "key"}}{{t "Account and keys"}}</a>{{if .C.U.IsOwner}}<a href="/members">{{icon "people"}}{{t "Members"}}</a>{{end}}<hr>
-<form method="post" action="/logout"><button>{{t "Sign out"}}</button></form></div></details>
-</nav>{{end}}
-</div>
-{{if .C.Lv}}{{$n := .S.Count .C.Repo.ID}}<nav class="tabs" aria-label="{{t "Repository"}}">
-<a href="/{{$r}}"{{if eq .Tab "code"}} aria-current="page"{{end}}>{{icon "code"}}{{t "Code"}}</a>
-<a href="/{{$r}}/issues"{{if eq .Tab "issue"}} aria-current="page"{{end}}>{{icon "issue"}}{{t "Issues"}}{{with $n.Issues}}<b class="n">{{.}}</b>{{end}}</a>
-<a href="/{{$r}}/pulls"{{if eq .Tab "pull"}} aria-current="page"{{end}}>{{icon "pull"}}{{t "Pull requests"}}{{with $n.Pulls}}<b class="n">{{.}}</b>{{end}}</a>
-{{if .C.Repo.CI}}<a href="/{{$r}}/ci"{{if eq .Tab "ci"}} aria-current="page"{{end}}>{{icon "ci"}}CI</a>{{end}}
-<a href="/{{$r}}/releases"{{if eq .Tab "releases"}} aria-current="page"{{end}}>{{icon "tag"}}{{t "Releases"}}</a>
-{{if .C.CanAdmin}}<a href="/{{$r}}/settings"{{if eq .Tab "settings"}} aria-current="page"{{end}}>{{icon "settings"}}{{t "Settings"}}</a>{{end}}
-</nav>{{end}}</header>
+<form method="post" action="/logout"><button>{{t "Sign out"}}</button></form></div></details>{{end}}</header>
 {{end}}
 
 {{define "foot"}}</body></html>{{end}}
 
 {{define "state"}}<span class="state {{.}}">{{icon (stateIcon .)}}{{t .}}</span>{{end}}
+
+{{define "log"}}{{if .Steps}}<div class="log">{{range .Steps}}<details{{if .Failed}} open{{end}}><summary><span class="dot {{if .Failed}}failed{{else}}passed{{end}}">{{if .Failed}}{{icon "x"}}{{else}}{{icon "check"}}{{end}}</span>{{.Name}}</summary><pre tabindex="0">{{.Text}}</pre></details>{{end}}</div>
+{{else}}<div class="log"><pre tabindex="0"{{if not .Done}} data-log="{{.URL}}" data-from="{{.From}}"{{end}}>{{.Log}}</pre></div>{{end}}{{end}}
 
 {{define "copy"}}<div class="copy"><input readonly value="{{.}}" aria-label="{{t "Text to copy"}}"><button type="button" class="quiet" data-copy hidden title="{{t "Copy"}}" aria-label="{{t "Copy"}}">{{icon "copy"}}</button></div>{{end}}
 

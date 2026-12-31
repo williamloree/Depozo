@@ -31,6 +31,7 @@ func (s *Server) Serve(ctx context.Context) error {
 		servers = []*http.Server{{Addr: ":80", Handler: m.HTTPHandler(nil)}, {Addr: ":443", Handler: s, TLSConfig: m.TLSConfig()}}
 	}
 	s.CI.Start(ctx)
+	s.Deploys.Start(ctx)
 	errs := make(chan error, len(servers))
 	for _, h := range servers {
 		h.ReadHeaderTimeout, h.IdleTimeout = 10*time.Second, 2*time.Minute

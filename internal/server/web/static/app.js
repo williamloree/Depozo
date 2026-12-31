@@ -89,3 +89,38 @@ if (log) {
   }
   next()
 }
+
+// What an environment uses, and its newest log lines. Nothing is asked while the tab is hidden.
+const every = (sec, f) => { f(); setInterval(() => document.hidden || f(), sec * 1000) }
+const load = document.querySelector('[data-load]')
+if (load) every(5, async () => {
+  const res = await fetch(load.dataset.load).catch(() => {})
+  if (!res?.ok) return
+  const { memory, cpu } = await res.json()
+  const n = (v, unit) => v.toLocaleString(lang, { style: 'unit', unit, maximumFractionDigits: 1 })
+  load.querySelector('[data-memory]').textContent = n(memory / 2 ** 20, 'megabyte')
+  load.querySelector('[data-cpu]').textContent = n(cpu, 'percent')
+})
+const tail = document.querySelector('[data-tail]')
+if (tail) {
+  tail.scrollTop = tail.scrollHeight
+  every(3, async () => {
+    const res = await fetch(tail.dataset.tail).catch(() => {})
+    if (!res?.ok || res.redirected) return
+    const text = await res.text()
+    if (text === tail.textContent || String(getSelection())) return // keep what is being copied
+    const low = tail.scrollTop + tail.clientHeight > tail.scrollHeight - 40
+    tail.textContent = text
+    if (low) tail.scrollTop = tail.scrollHeight
+  })
+}
+
+// The page of an environment refreshes itself while something is being deployed.
+if (document.querySelector('main .state.deploying')) setTimeout(() => location.reload(), 4000)
+
+// The usual file name follows the choice, unless someone wrote another one.
+const usual = { build: 'Dockerfile', compose: 'compose.yml', image: '' }
+all('.choice input', i => i.addEventListener('change', () => {
+  const src = i.form.elements.source
+  if (Object.values(usual).includes(src.value)) src.value = usual[i.value]
+}))

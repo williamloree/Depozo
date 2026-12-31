@@ -37,10 +37,12 @@ func stateIcon(s string) string {
 		return "issue"
 	case "merged":
 		return "merge"
-	case "passed":
+	case "passed", "online":
 		return "check"
-	case "closed", "failed":
+	case "closed", "failed", "down":
 		return "x"
+	case "stopped":
+		return "stop"
 	}
 	return "clock"
 }
@@ -79,11 +81,12 @@ func crumbs(repo, rev, p string) []crumb {
 	return out
 }
 
-func took(r store.Run) string {
-	if r.StartedAt == 0 || r.EndedAt < r.StartedAt {
+// took reads the two dates of a run or a deployment.
+func took(from, to int64) string {
+	if from == 0 || to < from {
 		return ""
 	}
-	return (time.Duration(r.EndedAt-r.StartedAt) * time.Second).String()
+	return (time.Duration(to-from) * time.Second).String()
 }
 
 type day struct {
@@ -123,7 +126,7 @@ func splitLog(log string, run store.Run) []logStep {
 			if strings.TrimSpace(l) == "" {
 				continue
 			}
-			steps = append(steps, logStep{Name: ".depozo.yml"})
+			steps = append(steps, logStep{Name: "Depozo"})
 		}
 		steps[len(steps)-1].Text += l
 	}
