@@ -18,14 +18,16 @@ import (
 	"github.com/williamloree/depozo/internal/store"
 )
 
-// iconsURL changes with the drawings, so that browsers can keep them.
-var iconsURL = func() string {
-	b, err := web.ReadFile("web/static/icons.svg")
+// assetURL is the address of a file of the interface. It changes with the file, so that browsers can keep it.
+func assetURL(name string) string {
+	b, err := web.ReadFile("web/static/" + name)
 	if err != nil {
 		panic(err)
 	}
-	return "/static/icons.svg?v=" + auth.Hash(string(b))[:8]
-}()
+	return "/static/" + name + "?v=" + auth.Hash(string(b))[:8]
+}
+
+var iconsURL, cssURL, jsURL = assetURL("icons.svg"), assetURL("app.css"), assetURL("app.js")
 
 func icon(name string) template.HTML {
 	return template.HTML(`<svg class="i" aria-hidden="true"><use href="` + iconsURL + `#` + template.HTMLEscapeString(name) + `"/></svg>`)

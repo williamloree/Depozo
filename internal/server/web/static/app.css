@@ -322,7 +322,7 @@ pre.line { margin: 0; border-width: 0 0 1px; border-radius: 0; padding: .4rem 1r
 .plot svg { width: 100%; height: 100%; display: block; overflow: visible }
 .plot path { vector-effect: non-scaling-stroke; fill: none }
 .plot .grid { stroke: var(--line); stroke-width: 1 }
-.plot .curve { stroke: var(--accent); stroke-width: 2; stroke-linejoin: round }
+.plot .curve { stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round }
 .plot .area { fill: var(--accent); fill-opacity: .1 }
 .plot > small { position: absolute; right: 0; top: .15rem; background: var(--bg); padding: 0 .3rem }
 .plot .at { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--ink); pointer-events: none }
@@ -383,17 +383,12 @@ main > h2:not(.day) { margin-top: 1.8rem }
   .rail { position: static; height: auto; border: 0; border-bottom: 1px solid var(--line); padding: .6rem .8rem; flex-flow: row wrap; align-items: center }
   .rail > .row { order: 1; flex: 1 }
   .rail .me { order: 2 }
-  .rail .help { display: grid; gap: .1rem; padding-top: .5rem; border-top: 1px solid var(--line) }
-.help a { display: flex; align-items: center; gap: .6rem; padding: .3rem .55rem; color: var(--ink); border-radius: 6px }
-.help a:hover { background: var(--hover); text-decoration: none }
-.help a .i { color: var(--soft) }
-.help .fresh { color: #fff; background: var(--fill); font-weight: 600 }
-.help .fresh .i { color: inherit }
-.help .fresh:hover { background: var(--fill); filter: brightness(1.08) }
-.help small { padding: .2rem .55rem }
-.me .drop { top: calc(100% + .35rem); bottom: auto; left: auto; right: 0 }
+  .rail .me .drop { top: calc(100% + .35rem); bottom: auto; left: auto; right: 0 }
   .who .cut, .go .up, .go .here, .go .part, .go small { display: none }
-  .help { order: 4; flex: 0 0 100%; display: flex; flex-wrap: wrap; border: 0; padding: 0 }
+  .list li:has(> form.row) { flex-wrap: wrap }
+  .list li > form.row { flex: 1 0 100%; justify-content: flex-end }
+  .list li:has(> form.row) > .grow { flex-basis: 60% }
+  .help { order: 4; flex: 0 0 100%; display: flex; align-items: center; border: 0; padding: 0; margin-top: -.3rem }
   .go { order: 3; flex: 0 0 100%; flex-direction: row; overflow-x: auto; margin: 0; padding: 2px }
   .go a { white-space: nowrap }
   .go a[aria-current] { box-shadow: inset 0 -2px var(--accent) }

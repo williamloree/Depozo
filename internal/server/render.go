@@ -74,7 +74,7 @@ var templates = func() map[string]*template.Template {
 			"path":  escapePath,
 			"bare":  func(u string) string { return u[strings.Index(u, "://")+3:] },
 			"join":  path.Join,
-			"icon":  icon, "avatar": avatar, "crumbs": crumbs, "fid": fileID, "took": took, "stateIcon": stateIcon,
+			"icon":  icon, "css": func() string { return cssURL }, "js": func() string { return jsURL }, "avatar": avatar, "crumbs": crumbs, "fid": fileID, "took": took, "stateIcon": stateIcon,
 			"add": func(a, b int) int { return a + b },
 			"has": func(list []string, s string) bool { return slices.Contains(list, s) },
 			"dict": func(kv ...any) map[string]any {

@@ -81,6 +81,9 @@ func newChart(title, unit string, top float64, points []ci.Point, get func(ci.Po
 			fmt.Fprintf(&area, "L%s", at)
 		}
 		line.WriteString(start + at)
+		if start == "M" {
+			line.WriteString("h0") // a lone measure shows as a dot
+		}
 		last = p.At
 	}
 	fmt.Fprintf(&area, "L%s 100Z", x(last))

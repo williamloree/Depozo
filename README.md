@@ -17,6 +17,8 @@
 
 ![Le tableau de bord d'un projet dans Depozo, avec des données d'exemple : le menu à gauche, les environnements prod, dev et pr-1 avec leur adresse et leur version, puis les derniers commits.](assets/screenshots/projet.png)
 
+![L'accueil de Depozo, avec des données d'exemple : trois projets, chacun avec ses environnements, leur état et leur adresse.](assets/screenshots/accueil.png)
+
 Depozo garde ton code chez toi, pour toi et les proches que tu invites. Le serveur, la ligne de commande et le serveur MCP sont un seul programme. Il n'y a pas de base de données à installer : tout tient dans un volume Docker.
 
 Le code reste toujours privé. Tu peux quand même ouvrir au public les releases d'un dépôt, pour que tout le monde télécharge ton appli, ou publier son site sur un sous-domaine.
@@ -195,13 +197,13 @@ Pour publier une version : pousser un tag `v…` sur ce dépôt. GitHub construi
 | | Mesure |
 |---|---|
 | Mémoire au repos | 10 Mo |
-| Mémoire après usage | 15 Mo |
+| Mémoire après usage | 17 Mo |
 | Traefik, si les environnements sont allumés | 16 Mo de plus |
-| Tableau de bord d'un dépôt de 10 000 commits | 15 ms |
-| Son code | 25 ms (122 ms à la première visite) |
-| Page la plus lente ensuite (commits, page 150) | 69 ms |
-| Style, script et icônes de l'interface | 34 Ko, sans framework |
-| Image Docker | 45 Mo |
+| Tableau de bord d'un dépôt de 10 000 commits | 13 ms |
+| Son code | 22 ms (107 ms à la première visite) |
+| Page la plus lente ensuite (commits, page 150) | 74 ms |
+| Style, script et icônes de l'interface | 40 Ko, sans framework |
+| Image Docker | 46 Mo |
 
 Relevés le 31/12/2026 sur une seule machine (Docker Desktop, Windows 11), avec 50 dépôts : à titre indicatif. Refais-les avec `scripts/bench.sh`.
 

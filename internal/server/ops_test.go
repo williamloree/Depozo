@@ -175,7 +175,7 @@ func TestChart(t *testing.T) {
 	t.Parallel()
 	points := []ci.Point{{At: 0, CPU: 10}, {At: 60, CPU: 30}, {At: 6000, CPU: 20}}
 	c := newChart("x", "percent", 0, points, func(p ci.Point) float64 { return p.CPU }, 0, 6000, 60)
-	if c.Line != "M0.0 80.0L10.0 40.0M1000.0 60.0" || c.Top != "50.0 %" || c.High != "30.0 %" {
+	if c.Line != "M0.0 80.0h0L10.0 40.0M1000.0 60.0h0" || c.Top != "50.0 %" || c.High != "30.0 %" {
 		t.Errorf("%+v", c)
 	}
 }

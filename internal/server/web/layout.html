@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{t .Title}}{{if .C.Repo.ID}} · {{.C.Repo.Name}}{{end}} · Depozo</title>
 <link rel="icon" href="/static/icon.svg">
-<link rel="stylesheet" href="/static/app.css?v={{.S.Version}}">
+<link rel="stylesheet" href="{{css}}">
 <link rel="stylesheet" href="/static/code.css?v={{.S.Version}}">
-<script src="/static/app.js?v={{.S.Version}}" type="module"></script>
+<script src="{{js}}" type="module"></script>
 </head>
 <body>
 <a class="skip" href="#main">{{t "Skip to content"}}</a>
