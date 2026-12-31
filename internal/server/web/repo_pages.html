@@ -16,7 +16,7 @@
 {{define "monitoring.html"}}{{template "head" .}}{{$m := .M}}{{$h := .Host}}<main id="main" class="bare" data-refresh><section class="panel machine"><h1>{{$h.Name}}</h1>
 <p class="meta"><span><i class="lamp online"></i><b>{{t "online"}}</b></span>{{if $m.Uptime}}<span>{{icon "clock"}}{{long $m.Uptime}}</span>{{end}}{{with $h.OperatingSystem}}<span>{{icon "server"}}{{.}}</span>{{end}}{{with $h.KernelVersion}}<span>{{icon "code"}}{{.}} ({{$h.Architecture}})</span>{{end}}{{with $m.Model}}<span>{{icon "chip"}}{{.}} · {{t "%d processors" $h.NCPU}}</span>{{end}}</p>
 {{template "period" .Hours}}
-{{if .Known}}<dl class="gauges"><div class="s1"><dt>{{t "Processor"}}</dt><dd>{{if ge .CPU 0.0}}{{printf "%.1f" .CPU}} %{{else}}–{{end}}</dd>{{if ge .CPU 0.0}}{{template "gauge" printf "%.1f" .CPU}}{{end}}</div>
+{{if .Known}}<dl class="gauges"><div class="s1"><dt>{{t "Processor"}}</dt><dd>{{if ge .CPU 0.0}}{{units (printf "%.1f" .CPU)}} %{{else}}–{{end}}</dd>{{if ge .CPU 0.0}}{{template "gauge" printf "%.1f" .CPU}}{{end}}</div>
 <div class="s2"><dt>{{t "Memory"}}</dt><dd>{{size $m.MemoryUsed}} / {{size $m.MemoryTotal}}</dd>{{template "gauge" .S.Percent $m.MemoryUsed $m.MemoryTotal}}</div>
 <div class="s3"><dt>{{t "Disk"}}</dt><dd>{{size $m.DiskUsed}} / {{size $m.DiskTotal}}</dd>{{template "gauge" .S.Percent $m.DiskUsed $m.DiskTotal}}</div>
 {{if $m.SwapTotal}}<div class="s7"><dt>{{t "Swap"}}</dt><dd>{{size $m.SwapUsed}} / {{size $m.SwapTotal}}</dd>{{template "gauge" .S.Percent $m.SwapUsed $m.SwapTotal}}</div>{{end}}

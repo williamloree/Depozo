@@ -2,6 +2,7 @@
 title: "Installer"
 description: "Installer Depozo avec une seule commande Docker."
 order: 1
+group: begin
 ---
 
 ## Ce qu'il te faut

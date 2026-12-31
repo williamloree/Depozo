@@ -1,10 +1,13 @@
 ---
-title: "Tâches"
+title: "Schedules"
 description: "Lancer une commande à certaines heures."
 order: 7
+group: apps
 ---
 
-Une tâche lance une commande toute seule, dans un conteneur de l'environnement. Jamais sur le serveur lui-même.
+Un *schedule* est une tâche planifiée : une commande qui se lance toute seule, dans un conteneur d'un service. Jamais sur le serveur lui-même.
+
+Ouvre **Schedules** dans le menu pour les voir toutes, ou l'onglet **Schedules** d'un environnement.
 
 Exemples : nettoyer de vieux fichiers, envoyer un résumé chaque matin, importer des données toutes les heures.
 

@@ -70,14 +70,14 @@ var templates = func() map[string]*template.Template {
 				return template.HTML(`<time datetime="` + d.Format(time.RFC3339) + `">` + d.Format("2006-01-02 15:04") + `</time>`)
 			},
 			"short": func(s string) string { return s[:min(7, len(s))] },
-			"size":  size,
+			"size":  func(n int64) string { return units(l, size(n)) },
+			"units": func(v string) string { return units(l, v) },
 			"path":  escapePath,
 			"bare":  func(u string) string { return u[strings.Index(u, "://")+3:] },
 			"join":  path.Join,
 			"icon":  icon, "css": func() string { return cssURL }, "js": func() string { return jsURL }, "avatar": avatar, "crumbs": crumbs, "fid": fileID, "took": took, "stateIcon": stateIcon,
 			"kindIcon": kindIcon, "kindName": kindName,
-			"add":  func(a, b int) int { return a + b },
-			"rate": func(n int64) string { return size(n) + "/s" },
+			"add": func(a, b int) int { return a + b },
 			"env": func(tab string) string {
 				e, ok := strings.CutPrefix(tab, "env:")
 				if !ok {
@@ -117,6 +117,16 @@ func long(lang string, sec int64) string {
 		return tr(lang, "%d hours", sec/3600)
 	}
 	return tr(lang, "%d minutes", sec/60)
+}
+
+var french = strings.NewReplacer("GB", "Go", "MB", "Mo", "KB", "Ko", " B", " o", ".", ",")
+
+// units writes a measure the way people of this language do.
+func units(lang, v string) string {
+	if lang == "fr" {
+		return french.Replace(v)
+	}
+	return v
 }
 
 func size(n int64) string {

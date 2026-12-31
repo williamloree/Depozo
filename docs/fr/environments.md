@@ -2,6 +2,7 @@
 title: "Environnements"
 description: "Production, recette, dev et aperçus."
 order: 3
+group: apps
 ---
 
 Un environnement est un exemplaire de l'application qui tourne, avec son adresse, ses variables, ses bases et ses dossiers. Crées-en autant que tu veux : `prod`, `recette`, `dev`.

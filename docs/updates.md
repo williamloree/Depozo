@@ -2,6 +2,7 @@
 title: "Updates"
 description: "Update Depozo from its page, or by hand."
 order: 10
+group: server
 ---
 
 Once a day, Depozo asks GitHub if there is a new version. The request says nothing about your server, and you can turn it off on the **Server** page.

@@ -1,10 +1,11 @@
 ---
 title: "Server"
-description: "The state of the machine, cleaning and alerts."
+description: "Space, alerts and version."
 order: 9
+group: server
 ---
 
-The **Server** page is for the owner. It shows the processor, the memory and the disk of the machine over 7 days, and every container that Depozo runs.
+The **Server** page is for the owner: space, alerts and [updates](updates.html). The curves of the machine are in [Monitoring](monitoring.html).
 
 ## Space
 

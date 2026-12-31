@@ -2,6 +2,7 @@
 title: "Environments"
 description: "Production, staging, dev and previews."
 order: 3
+group: apps
 ---
 
 An environment is one copy of the application that runs, with its own address, variables, databases and folders. Use as many as you like: `prod`, `staging`, `dev`.

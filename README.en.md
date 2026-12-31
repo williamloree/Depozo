@@ -4,7 +4,11 @@
 
 Your code and your running applications, on your own server. A small private Git forge that also builds, starts and updates what each project puts online.
 
-![Project dashboard](assets/screenshots/projet.png)
+![Projects](assets/screenshots/accueil.png)
+
+![Monitoring](assets/screenshots/monitoring.png)
+
+**[Documentation](https://williamloree.github.io/Depozo/)**
 
 - **Private repositories** over HTTPS, with access keys, invitations and rights per repository
 - **Pull requests** with line comments, approval, squash and a protected branch
@@ -12,7 +16,7 @@ Your code and your running applications, on your own server. A small private Git
 - **Projects** with a repository for your code, or without one for a ready-made tool
 - **Environments** (prod, staging, dev, others): variables, domains and redirections, copies, Postgres and Redis, rollback
 - **Monitoring**: 7 days of curves, containers and logs, for each environment and for the server; alerts to Discord or a webhook
-- **Tasks**: a command at certain times, inside a container
+- **Schedules**: a command at certain times, inside a container
 - **Backups** every night, here and on Cloudflare R2 or any S3 storage
 - **Updates** in one click, with a way back when the new version does not answer
 - **Previews**: a temporary address per open pull request
@@ -71,7 +75,7 @@ depozo backup > backup.tar.gz
 
 `depozo help` lists everything. It works next to `git` and does not replace it.
 
-For Claude Code: `claude mcp add depozo -- depozo mcp`. The assistant can read, open issues and pull requests, and comment. It cannot merge, delete or change settings.
+For Claude Code, the **MCP** page of Depozo creates a key and shows the command to copy; with the command line signed in, `claude mcp add depozo -- depozo mcp` is enough. The assistant can read, open issues and pull requests, create projects, deploy, restart and schedule. It cannot merge, delete, change settings or read variables.
 
 ## Environments
 

@@ -1,10 +1,13 @@
 ---
-title: "Tasks"
+title: "Schedules"
 description: "Run a command at certain times."
 order: 7
+group: apps
 ---
 
-A task runs a command by itself, inside a container of the environment. It never runs on the server itself.
+A schedule runs a command by itself, inside a container of a service. It never runs on the server itself.
+
+Open **Schedules** in the menu to see all of them, or the **Schedules** tab of an environment.
 
 Examples: clean old files, send a summary every morning, import data every hour.
 
@@ -24,6 +27,6 @@ The page shows the time of the server. Set `TZ` when you [install](install.html#
 ## Good to know
 
 - The command runs with `sh`, so the image needs one. It gets the variables of the environment.
-- A task never runs twice at once, and stops being watched after one hour.
+- A schedule never runs twice at once, and stops being watched after one hour.
 - What was missed while Depozo was off is not caught up.
 - The logs of the last 20 runs are kept. *Run now* is the best way to test.

@@ -2,6 +2,7 @@
 title: "Premier projet"
 description: "Créer un projet depuis ton code, un import, un outil prêt à l'emploi ou une image."
 order: 2
+group: begin
 ---
 
 Clique sur **Nouveau projet**. Depozo pose une seule question : d'où vient-il ?
@@ -29,7 +30,7 @@ Ensuite, `git push` et `git pull` marchent comme d'habitude.
 
 ## Le mettre en ligne
 
-1. Dans le projet, ouvre **Vue d'ensemble** et autorise le projet à lancer des programmes. Seul le propriétaire du serveur peut le faire : toute personne qui peut écrire dans le projet pourra alors lancer des programmes sur le serveur.
+1. Dans le projet, ouvre **Services** et autorise le projet à lancer des programmes. Seul le propriétaire du serveur peut le faire : toute personne qui peut écrire dans le projet pourra alors lancer des programmes sur le serveur.
 2. Crée l'environnement `prod` et choisis la branche qu'il suit.
 3. Depozo construit l'application, la démarre et affiche son adresse.
 

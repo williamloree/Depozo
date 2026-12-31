@@ -15,9 +15,13 @@
 
 <p align="center">Fait par William Loree. · <a href="README.en.md">English</a></p>
 
-![Le tableau de bord d'un projet dans Depozo, avec des données d'exemple : le menu à gauche, les environnements prod, dev et pr-1 avec leur adresse et leur version, puis les derniers commits.](assets/screenshots/projet.png)
+![La page des projets dans Depozo, avec des données d'exemple : le menu à gauche, puis trois cartes avec leur nom, leur description, leur date de création et leur nombre de services.](assets/screenshots/accueil.png)
 
-![L'accueil de Depozo, avec des données d'exemple : trois projets, chacun avec ses environnements, leur état et leur adresse.](assets/screenshots/accueil.png)
+![Un projet : ses services prod, dev et pr-1 avec leur adresse et leur état, puis les derniers commits.](assets/screenshots/projet.png)
+
+![Le monitoring : jauges du processeur, de la mémoire et du disque, puis des courbes avec une couleur par service.](assets/screenshots/monitoring.png)
+
+**[Documentation](https://williamloree.github.io/Depozo/fr/)**
 
 Depozo garde ton code chez toi, pour toi et les proches que tu invites. Le serveur, la ligne de commande et le serveur MCP sont un seul programme. Il n'y a pas de base de données à installer : tout tient dans un volume Docker.
 
@@ -90,8 +94,8 @@ C'est tout : `git push` et `git pull` marchent ensuite sans rien régler. La doc
 | **Issues** | En Markdown, avec discussion. |
 | **Projets** | Avec un dépôt pour ton code, ou sans dépôt pour un outil tout fait. |
 | **Environnements** | Prod, recette, dev et autres. Variables, domaines et redirections, copies multiples, bases de données, retour arrière. |
-| **Suivi** | Courbes de 7 jours, conteneurs et journaux, pour chaque environnement et pour le serveur. Alertes vers Discord ou un webhook. |
-| **Tâches** | Une commande à heure fixe, dans un conteneur. |
+| **Monitoring** | Courbes de 7 jours, conteneurs et journaux, pour chaque environnement et pour le serveur. Alertes vers Discord ou un webhook. |
+| **Schedules** | Une commande à heure fixe, dans un conteneur. |
 | **Aperçus** | Une adresse temporaire par pull request ouverte. |
 | **CI** | Un fichier court, des étapes dans Docker, des secrets masqués dans le journal. |
 | **Releases** | Notes, fichiers et SHA-256, publics si tu le veux. |
@@ -119,11 +123,13 @@ L'interface est en français et en anglais, claire ou sombre selon ton système.
 
 ### Avec Claude
 
+La page **MCP** de Depozo crée une clé et donne la commande à copier :
+
 ```sh
-claude mcp add depozo -- depozo mcp
+claude mcp add --transport http depozo https://code.exemple.fr/api/v1/mcp --header "Authorization: Bearer <ta clé>"
 ```
 
-L'assistant peut lire le code, les discussions et les journaux de CI, ouvrir des issues et des pull requests, et commenter. Il ne peut ni fusionner, ni supprimer, ni changer un réglage.
+L'assistant peut lire le code, les discussions et les journaux, ouvrir des issues et des pull requests, créer un projet, déployer, redémarrer et planifier une tâche. Il a tes droits, mais ne peut ni fusionner, ni supprimer, ni changer un réglage, ni lire une variable. Avec la ligne de commande déjà connectée : `claude mcp add depozo -- depozo mcp`.
 
 ### Les environnements
 

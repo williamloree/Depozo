@@ -1,0 +1,4 @@
+---
+layout: null
+---
+[{% assign list = site.pages | where_exp: 'p', 'p.group' | sort: 'order' %}{% for p in list %}{"lang":{{ p.lang | jsonify }},"title":{{ p.title | jsonify }},"url":{{ p.url | relative_url | jsonify }},"text":{{ p.content | markdownify | strip_html | normalize_whitespace | jsonify }}}{% unless forloop.last %},{% endunless %}{% endfor %}]

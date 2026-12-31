@@ -2,6 +2,7 @@
 title: "Variables"
 description: "Donner des réglages et des secrets à une application."
 order: 4
+group: apps
 ---
 
 Les variables donnent ses réglages à une application, sans les écrire dans le code. L'onglet **Variables** marche comme un fichier `.env` :

@@ -2,7 +2,12 @@
 title: "Backups"
 description: "Save databases and folders, here and on Cloudflare R2."
 order: 8
+group: server
 ---
+
+## The first time
+
+Open **Backups** in the menu. Three questions, about two minutes: where the copies go, how to connect, what to save and at what time. The first copy starts right away.
 
 ## What is saved
 

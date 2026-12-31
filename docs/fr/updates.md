@@ -2,6 +2,7 @@
 title: "Mises à jour"
 description: "Mettre Depozo à jour depuis sa page, ou à la main."
 order: 10
+group: server
 ---
 
 Une fois par jour, Depozo demande à GitHub s'il existe une nouvelle version. La demande ne dit rien de ton serveur, et tu peux la désactiver sur la page **Serveur**.

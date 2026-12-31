@@ -2,6 +2,7 @@
 title: "C'est quoi, Depozo ?"
 description: "Un petit endroit privé pour ton code et tes applications, sur ton propre serveur."
 order: 0
+group: begin
 ---
 
 Depozo garde ton code et met tes applications en ligne, sur un serveur qui t'appartient. C'est un seul programme, dans un seul conteneur Docker, qui prend environ 10 Mo de mémoire au repos.

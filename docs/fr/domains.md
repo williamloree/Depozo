@@ -2,6 +2,7 @@
 title: "Domaines"
 description: "Utiliser ton propre domaine, et rediriger les autres vers lui."
 order: 5
+group: apps
 ---
 
 Chaque environnement a une adresse automatique, comme `boutique.apps.exemple.fr`. Dans l'onglet **Domaines**, tu peux ajouter la tienne.

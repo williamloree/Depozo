@@ -2,6 +2,7 @@
 title: "Variables"
 description: "Give settings and secrets to an application."
 order: 4
+group: apps
 ---
 
 Variables give an application its settings, without writing them in the code. The **Variables** tab works like a `.env` file:

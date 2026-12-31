@@ -2,6 +2,7 @@
 title: "First project"
 description: "Create a project from your code, an import, a ready-made tool or an image."
 order: 2
+group: begin
 ---
 
 Click **New project**. Depozo asks one question: where does it come from?
@@ -29,7 +30,7 @@ After that, `git push` and `git pull` work as usual.
 
 ## Put it online
 
-1. In the project, open **Overview** and allow the project to run programs. Only the owner of the server can do it, because everyone who can write to the project will be able to run programs on the server.
+1. In the project, open **Services** and allow the project to run programs. Only the owner of the server can do it, because everyone who can write to the project will be able to run programs on the server.
 2. Create the environment `prod`, and choose the branch it follows.
 3. Depozo builds the application, starts it and shows its address.
 

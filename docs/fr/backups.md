@@ -2,7 +2,12 @@
 title: "Sauvegardes"
 description: "Sauvegarder bases et dossiers, ici et sur Cloudflare R2."
 order: 8
+group: server
 ---
+
+## La première fois
+
+Ouvre **Sauvegardes** dans le menu. Trois questions, environ deux minutes : où vont les copies, comment se connecter, quoi sauvegarder et à quelle heure. La première copie part tout de suite.
 
 ## Ce qui est sauvegardé
 

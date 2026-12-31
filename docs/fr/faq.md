@@ -1,7 +1,8 @@
 ---
 title: "Questions"
 description: "Réponses courtes aux questions fréquentes."
-order: 11
+order: 12
+group: server
 ---
 
 ### Mon code est-il public ?

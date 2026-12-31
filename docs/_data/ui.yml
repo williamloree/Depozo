@@ -1,0 +1,28 @@
+en:
+  home: /
+  skip: Skip to content
+  search: Search
+  none: Nothing found
+  menu: Menu
+  outline: On this page
+  previous: Previous
+  next: Next
+  theme: Light or dark
+  other: Français
+  start: Get started
+  tagline: Your code and your applications, on your own server. One program, 10 MB of memory.
+  groups: { begin: Start, apps: Your applications, server: Your server }
+fr:
+  home: /fr/
+  skip: Aller au contenu
+  search: Rechercher
+  none: Rien trouvé
+  menu: Menu
+  outline: Sur cette page
+  previous: Précédent
+  next: Suivant
+  theme: Clair ou sombre
+  other: English
+  start: Commencer
+  tagline: Ton code et tes applications, sur ton propre serveur. Un seul programme, 10 Mo de mémoire.
+  groups: { begin: Démarrer, apps: Tes applications, server: Ton serveur }

@@ -2,6 +2,7 @@
 title: "Domains"
 description: "Use your own domain, and redirect others to it."
 order: 5
+group: apps
 ---
 
 Every environment has an automatic address, like `shop.apps.example.com`. In the **Domains** tab you can add your own.

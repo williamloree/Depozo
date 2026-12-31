@@ -1,10 +1,11 @@
 ---
 title: "Serveur"
-description: "L'état de la machine, le ménage et les alertes."
+description: "La place, les alertes et la version."
 order: 9
+group: server
 ---
 
-La page **Serveur** est réservée au propriétaire. Elle montre le processeur, la mémoire et le disque de la machine sur 7 jours, et tous les conteneurs lancés par Depozo.
+La page **Serveur** est réservée au propriétaire : la place, les alertes et les [mises à jour](updates.html). Les courbes de la machine sont dans [Monitoring](monitoring.html).
 
 ## Place
 
