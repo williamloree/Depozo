@@ -106,6 +106,9 @@ CREATE TABLE samples (
   env_id INTEGER NOT NULL, at INTEGER NOT NULL, cpu REAL NOT NULL, memory INTEGER NOT NULL, disk INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (env_id, at)) WITHOUT ROWID;
 CREATE TABLE settings (key TEXT PRIMARY KEY, value BLOB NOT NULL) WITHOUT ROWID;
+`, `
+ALTER TABLE samples ADD COLUMN rx INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE samples ADD COLUMN tx INTEGER NOT NULL DEFAULT 0;
 `}
 
 type DB struct{ *sql.DB }
@@ -202,14 +205,15 @@ type Repo struct {
 	Webhook         []byte `json:"-"`
 	PushedAt        int64  `json:"pushed_at"`
 	Previews        bool   `json:"previews"`
+	CreatedAt       int64  `json:"created_at"`
 	Code            bool   `json:"has_repository"` // false: a project that only runs other people's programs
 }
 
-const RepoCols = "r.id, r.name, r.description, r.branch, r.protected, r.require_approval, r.ci_enabled, r.releases_public, r.pages_enabled, r.pages_host, r.webhook, COALESCE(r.pushed_at, 0), r.previews, r.code"
+const RepoCols = "r.id, r.name, r.description, r.branch, r.protected, r.require_approval, r.ci_enabled, r.releases_public, r.pages_enabled, r.pages_host, r.webhook, COALESCE(r.pushed_at, 0), r.previews, r.code, r.created_at"
 
 func ScanRepo(s Scanner) (Repo, error) {
 	var r Repo
-	return r, s.Scan(&r.ID, &r.Name, &r.Description, &r.Branch, &r.Protected, &r.RequireApproval, &r.CI, &r.ReleasesPublic, &r.Pages, &r.PagesHost, &r.Webhook, &r.PushedAt, &r.Previews, &r.Code)
+	return r, s.Scan(&r.ID, &r.Name, &r.Description, &r.Branch, &r.Protected, &r.RequireApproval, &r.CI, &r.ReleasesPublic, &r.Pages, &r.PagesHost, &r.Webhook, &r.PushedAt, &r.Previews, &r.Code, &r.CreatedAt)
 }
 
 func (db *DB) Repo(name string) (Repo, error) {

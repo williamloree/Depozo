@@ -1,11 +1,20 @@
 package server
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
+	"io"
 	"net/http"
+	"net/url"
+	"strconv"
 	"unicode/utf8"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/williamloree/depozo/internal/auth"
+	"github.com/williamloree/depozo/internal/ci"
+	"github.com/williamloree/depozo/internal/store"
+	"github.com/williamloree/depozo/internal/tools"
 )
 
 func (s *Server) apiRoutes() []route {
@@ -17,6 +26,16 @@ func (s *Server) apiRoutes() []route {
 		{"GET /api/v1/repos", member, false, func(c *Ctx) error { return answer(c)(s.repos(c.U)) }},
 		{"POST /api/v1/repos", member, false, s.apiNewRepo},
 		{"POST /api/v1/import", member, false, s.apiImport},
+		{"POST /api/v1/apps", owner, false, fields(s.newApp)},
+		{"GET /api/v1/server", owner, false, s.apiServer},
+		{"POST /api/v1/mcp", member, false, s.mcp},
+		{"GET /api/v1/mcp", member, false, s.mcp},
+		{"GET " + r + "/services", read, false, s.apiServices},
+		{"POST " + r + "/services/{env}/deploy", write, false, fields(s.withEnv(s.deployNow))},
+		{"POST " + r + "/services/{env}/power", write, false, fields(s.withEnv(s.power))},
+		{"GET " + r + "/services/{env}/logs", write, false, s.withEnv(s.envLogs)},
+		{"GET " + r + "/services/{env}/schedules", admin, false, s.withEnv(s.apiSchedules)},
+		{"POST " + r + "/services/{env}/schedules", admin, false, fields(s.withEnv(s.saveTask))},
 		{"GET /api/v1/backup", owner, false, s.fullBackup},
 		{"GET " + r, read, false, func(c *Ctx) error { return c.JSON(c.Repo) }},
 		{"GET " + r + "/file", read, false, s.apiFile},
@@ -52,7 +71,7 @@ type input struct {
 	Title, Body, Source, Target, SHA, Path, Side        string
 	Tag, Notes                                          string
 	Line                                                int
-	Squash, Open                                        bool
+	Squash, Open, Bare                                  bool
 }
 
 func (c *Ctx) input() (in input, err error) {
@@ -91,7 +110,7 @@ func (s *Server) apiNewRepo(c *Ctx) error {
 	if err != nil {
 		return err
 	}
-	return answer(c)(s.createRepo(c.Context(), c.U, in.Name, in.Description))
+	return answer(c)(s.createProject(c.Context(), c.U, in.Name, in.Description, !in.Bare))
 }
 
 func (s *Server) apiImport(c *Ctx) error {
@@ -228,4 +247,108 @@ func (s *Server) apiAsset(c *Ctx) error {
 		return err
 	}
 	return c.JSON(map[string]bool{"ok": true})
+}
+
+// fields lets a handler made for a form read the same names from JSON.
+func fields(do func(*Ctx) error) func(*Ctx) error {
+	return func(c *Ctx) error {
+		in := map[string]string{}
+		if err := json.NewDecoder(c.R.Body).Decode(&in); err != nil {
+			return fail(400, "The request is not valid JSON")
+		}
+		c.R.Form = url.Values{}
+		for k, v := range in {
+			c.R.Form.Set(k, v)
+		}
+		return do(c)
+	}
+}
+
+type serviceInfo struct {
+	Name   string `json:"name"`
+	State  string `json:"state"`
+	URL    string `json:"url"`
+	Branch string `json:"branch,omitempty"`
+	Image  string `json:"image,omitempty"`
+	Commit string `json:"commit,omitempty"`
+	At     int64  `json:"last_deployment,omitempty"`
+}
+
+func (s *Server) apiServices(c *Ctx) error {
+	envs, err := s.Envs(c.Repo.ID)
+	if err != nil {
+		return err
+	}
+	s.watch(c.Context(), envs)
+	out := make([]serviceInfo, len(envs))
+	for i, v := range envs {
+		out[i] = serviceInfo{Name: v.Name, State: v.State, URL: v.URL, Branch: v.Branch}
+		if v.Kind == "image" {
+			out[i].Image = v.Source
+		}
+		if v.Live != nil {
+			out[i].Commit = v.Live.SHA
+		}
+		if v.Last != nil {
+			out[i].At = v.Last.CreatedAt
+		}
+	}
+	return c.JSON(out)
+}
+
+func (s *Server) apiSchedules(c *Ctx, e store.Env) error {
+	list, err := store.List(s.DB, store.ScanTask, store.TaskQuery+"WHERE t.env_id = ? ORDER BY t.id", e.ID)
+	if err != nil {
+		return err
+	}
+	out := make([]map[string]any, len(list))
+	for i, t := range list {
+		out[i] = map[string]any{"name": t.Name, "command": t.Command, "cron": t.Cron, "container": t.Service, "enabled": t.Enabled, "next": t.NextAt}
+	}
+	return c.JSON(out)
+}
+
+func (s *Server) apiServer(c *Ctx) error {
+	m, _ := ci.ReadMachine(s.Data)
+	out := map[string]any{"version": s.Version, "memory_used": m.MemoryUsed, "memory_total": m.MemoryTotal, "disk_used": m.DiskUsed, "disk_total": m.DiskTotal, "uptime_seconds": m.Uptime, "load": m.Load}
+	if points, err := s.Deploys.Points(0, store.Now()-600, 60); err == nil && len(points) > 0 {
+		out["cpu_percent"] = points[len(points)-1].CPU
+	}
+	return c.JSON(out)
+}
+
+// reply keeps the answer of a request that never leaves this program.
+type reply struct {
+	bytes.Buffer
+	code int
+	head http.Header
+}
+
+func (r *reply) Header() http.Header { return r.head }
+func (r *reply) WriteHeader(n int)   { r.code = n }
+
+// mcp gives the tools of the command line to assistants that connect by address. Each tool goes through the API
+// with the key of the request, so it can do what its owner can, and nothing more.
+func (s *Server) mcp(c *Ctx) error {
+	key := c.R.Header.Get("Authorization")
+	do := func(ctx context.Context, method, path string, body io.Reader) (*http.Response, error) {
+		r, err := http.NewRequestWithContext(ctx, method, s.URL+"/api/v1"+path, body)
+		if err != nil {
+			return nil, err
+		}
+		r.Header.Set("Authorization", key)
+		if r.Body == nil {
+			r.Body = http.NoBody
+		}
+		w := &reply{code: 200, head: http.Header{}}
+		s.ServeHTTP(w, r)
+		res := &http.Response{StatusCode: w.code, Status: strconv.Itoa(w.code), Header: w.head, Body: io.NopCloser(&w.Buffer)}
+		if w.code != 200 {
+			return nil, tools.Error(res)
+		}
+		return res, nil
+	}
+	mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return tools.New(s.Version, do) },
+		&mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true, DisableLocalhostProtection: true}).ServeHTTP(c.W, c.R)
+	return nil
 }

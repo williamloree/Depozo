@@ -65,6 +65,7 @@ func (s *Server) repoRoutes() []route {
 
 		{"GET /{repo}/settings", admin, false, s.settingsPage},
 		{"POST /{repo}/settings", admin, false, s.saveSettings},
+		{"POST /{repo}/edit", admin, false, s.renameProject},
 		{"POST /{repo}/settings/access", admin, false, s.saveAccess},
 		{"POST /{repo}/settings/secrets", admin, false, s.saveSecret},
 		{"POST /{repo}/settings/webhook", admin, false, s.saveWebhook},
@@ -80,11 +81,11 @@ func (s *Server) repos(u *store.User) ([]store.Repo, error) {
 	return store.List(s.DB, store.ScanRepo, "SELECT "+store.RepoCols+" FROM repos r WHERE ? OR EXISTS (SELECT 1 FROM access a WHERE a.repo_id = r.id AND a.user_id = ? AND a.level > 0) ORDER BY COALESCE(r.pushed_at, r.created_at) DESC", u.IsOwner, u.ID)
 }
 
-// card is a project as shown of the first page.
+// card is a project as shown on the page of all projects.
 type card struct {
 	store.Repo
-	Envs     []EnvView
-	Previews int
+	Services int
+	Admin    bool
 }
 
 func (s *Server) home(c *Ctx) error {
@@ -92,22 +93,42 @@ func (s *Server) home(c *Ctx) error {
 	if err != nil {
 		return err
 	}
-	counts, err := s.counts(0)
+	n := map[int64]int{}
+	list, err := s.services(c)
 	if err != nil {
 		return err
 	}
-	var list []card
-	var seen [][]EnvView
-	for _, r := range repos {
-		envs, err := s.Envs(r.ID)
-		if err != nil {
-			return err
+	for _, v := range list {
+		if v.Pull == 0 {
+			n[v.RepoID]++
 		}
-		p := card{Repo: r, Envs: slices.DeleteFunc(slices.Clone(envs), func(v EnvView) bool { return v.Pull != 0 })}
-		p.Previews = len(envs) - len(p.Envs)
-		list, seen = append(list, p), append(seen, p.Envs)
 	}
-	return s.ok(c, "home.html", "Projects", map[string]any{"Projects": list, "Counts": counts, "Warn": s.watch(c.Context(), seen...)})
+	cards := make([]card, len(repos))
+	for i, r := range repos {
+		cards[i] = card{r, n[r.ID], auth.LevelOf(s.DB, r, c.U) >= auth.Admin}
+	}
+	return s.ok(c, "home.html", "Projects", map[string]any{"Tab": "projects", "Projects": cards})
+}
+
+// renameProject changes the two things people see, from anywhere.
+func (s *Server) renameProject(c *Ctx) error {
+	name, about := c.Form("name"), c.Form("description")
+	if err := checkRepoName(name); err != nil {
+		return err
+	}
+	if len(about) > 300 {
+		return fail(400, "The description is too long")
+	}
+	defer s.writing(c.Repo.ID)()
+	if _, err := s.DB.Exec("UPDATE repos SET name = ?, description = ? WHERE id = ?", name, about, c.Repo.ID); store.IsUnique(err) {
+		return fail(409, "This repository name is already taken")
+	} else if err != nil {
+		return err
+	}
+	if u, err := url.Parse(c.R.Referer()); err == nil && u.Path == "/" {
+		return c.Go("/")
+	}
+	return c.Go("/" + name)
 }
 
 var repoRe = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$`)

@@ -49,6 +49,26 @@ func stateIcon(s string) string {
 	return "clock"
 }
 
+func kindIcon(kind string) string {
+	switch kind {
+	case "compose", "stack":
+		return "board"
+	case "image":
+		return "box"
+	}
+	return "globe"
+}
+
+func kindName(kind string) string {
+	switch kind {
+	case "compose", "stack":
+		return "Compose"
+	case "image":
+		return "Image"
+	}
+	return "Application"
+}
+
 func short32(s string) uint32 {
 	h := fnv.New32a()
 	h.Write([]byte(s))

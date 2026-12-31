@@ -146,7 +146,7 @@ func TestCommandLine(t *testing.T) {
 	}
 	defer session.Close()
 	tools, err := session.ListTools(ctx, nil)
-	if err != nil || len(tools.Tools) != 10 {
+	if err != nil || len(tools.Tools) != 19 {
 		t.Fatal(len(tools.Tools), err)
 	}
 	for _, x := range tools.Tools {

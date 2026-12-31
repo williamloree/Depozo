@@ -26,8 +26,9 @@ type watcher struct {
 }
 
 type mark struct {
-	used uint64 // nanoseconds of processor
-	at   time.Time
+	used    uint64 // nanoseconds of processor
+	in, out uint64 // bytes on the network
+	at      time.Time
 }
 
 // Minute is called once a minute: measures, tasks and backups.
@@ -49,15 +50,15 @@ func (d *Deployer) sample(ctx context.Context, now time.Time) {
 	w := &d.watch
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	put := func(env int64, cpu float64, memory, disk int64) {
-		if _, err := d.DB.Exec("INSERT OR REPLACE INTO samples(env_id, at, cpu, memory, disk) VALUES (?,?,?,?,?)", env, now.Unix(), cpu, memory, disk); err != nil {
+	put := func(env int64, cpu float64, memory, disk, in, out int64) {
+		if _, err := d.DB.Exec("INSERT OR REPLACE INTO samples(env_id, at, cpu, memory, disk, rx, tx) VALUES (?,?,?,?,?,?,?)", env, now.Unix(), cpu, memory, disk, in, out); err != nil {
 			slog.Error("samples", "err", err)
 		}
 	}
 	d.DB.Exec("DELETE FROM samples WHERE at < ?", now.Unix()-keptSamples)
 	if m, ok := ReadMachine(d.LogDir); ok {
 		if old := w.machine; old.total > 0 && m.total > old.total {
-			put(0, float64(m.busy-old.busy)/float64(m.total-old.total)*100, m.MemoryUsed, m.DiskUsed)
+			put(0, float64(m.busy-old.busy)/float64(m.total-old.total)*100, m.MemoryUsed, m.DiskUsed, 0, 0)
 		}
 		w.machine = m
 		if m.DiskTotal > 0 {
@@ -76,8 +77,9 @@ func (d *Deployer) sample(ctx context.Context, now time.Time) {
 		return
 	}
 	type sum struct {
-		cpu    float64
-		memory int64
+		cpu     float64
+		memory  int64
+		in, out int64
 	}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
@@ -104,7 +106,15 @@ func (d *Deployer) sample(ctx context.Context, now time.Time) {
 				if t := at.Sub(old.at); !old.at.IsZero() && t > 0 && u.CPU.Usage.Total > old.used {
 					x.cpu += float64(u.CPU.Usage.Total-old.used) / float64(t.Nanoseconds()) * 100
 				}
-				total[env], seen[p.ID] = x, mark{u.CPU.Usage.Total, at}
+				var in, out uint64
+				for _, n := range u.Networks {
+					in, out = in+n.In, out+n.Out
+				}
+				if t := at.Sub(old.at).Seconds(); !old.at.IsZero() && t > 0 && in >= old.in && out >= old.out {
+					x.in += int64(float64(in-old.in) / t)
+					x.out += int64(float64(out-old.out) / t)
+				}
+				total[env], seen[p.ID] = x, mark{u.CPU.Usage.Total, in, out, at}
 			})
 		}
 	}
@@ -113,7 +123,7 @@ func (d *Deployer) sample(ctx context.Context, now time.Time) {
 	w.seen = seen
 	if !first {
 		for env, x := range total {
-			put(env, x.cpu, x.memory, 0)
+			put(env, x.cpu, x.memory, 0, x.in, x.out)
 		}
 	}
 	d.checkDown(parts)
@@ -156,14 +166,41 @@ type Point struct {
 	At           int64
 	CPU          float64
 	Memory, Disk int64
+	In, Out      int64 // bytes per second, applications only
+	Env          int64
 }
 
 // Points covers the time since from, one point per step. Env 0 is the machine.
 func (d *Deployer) Points(env, from, step int64) ([]Point, error) {
 	return store.List(d.DB, func(s store.Scanner) (Point, error) {
 		var p Point
-		return p, s.Scan(&p.At, &p.CPU, &p.Memory, &p.Disk)
-	}, "SELECT at / ?1 * ?1, AVG(cpu), CAST(AVG(memory) AS INTEGER), CAST(AVG(disk) AS INTEGER) FROM samples WHERE env_id = ?2 AND at >= ?3 GROUP BY 1 ORDER BY 1", step, env, from)
+		return p, s.Scan(&p.At, &p.CPU, &p.Memory, &p.Disk, &p.In, &p.Out, &p.Env)
+	}, pointQuery+"WHERE env_id = ?2 AND at >= ?3 GROUP BY 1 ORDER BY 1", step, env, from)
+}
+
+const pointQuery = "SELECT at / ?1 * ?1, AVG(cpu), CAST(AVG(memory) AS INTEGER), CAST(AVG(disk) AS INTEGER), CAST(AVG(rx) AS INTEGER), CAST(AVG(tx) AS INTEGER), env_id FROM samples "
+
+// EnvPoints is the same for every environment at once.
+func (d *Deployer) EnvPoints(from, step int64) ([]Point, error) {
+	return store.List(d.DB, func(s store.Scanner) (Point, error) {
+		var p Point
+		return p, s.Scan(&p.At, &p.CPU, &p.Memory, &p.Disk, &p.In, &p.Out, &p.Env)
+	}, pointQuery+"WHERE env_id <> 0 AND at >= ?2 GROUP BY 1, env_id ORDER BY 1", step, from)
+}
+
+// Host is what Docker says of the machine.
+type Host struct {
+	Name            string
+	OperatingSystem string
+	KernelVersion   string
+	Architecture    string
+	NCPU            int
+}
+
+func (d *Deployer) About(ctx context.Context) (h Host, err error) {
+	ctx, stop := context.WithTimeout(ctx, 3*time.Second)
+	defer stop()
+	return h, d.Docker.call(ctx, "GET", "/info", nil, &h)
 }
 
 // Space is what Docker keeps on the disk, for the whole machine.

@@ -193,43 +193,68 @@ func (s *Server) changeDomain(c *Ctx, e store.Env) error {
 // ---- metrics
 
 func (s *Server) metricsTab(c *Ctx, e store.Env) error {
-	charts, hours, err := s.charts(c, e.ID, 0, 0)
+	p := s.period(c, e.ID)
+	points, err := s.Deploys.Points(e.ID, p.From, p.Step)
 	if err != nil {
 		return err
 	}
-	return s.tab(c, e, "metrics", "Monitoring", map[string]any{"Doc": "monitoring", "Charts": charts, "Hours": hours})
+	return s.tab(c, e, "metrics", "Monitoring", map[string]any{"Doc": "monitoring", "Charts": s.charts(c, p, points, 0, 0), "Hours": p.Hours})
 }
 
-// charts reads the chosen period. Without a total, the scale follows the values.
-func (s *Server) charts(c *Ctx, env, memory, disk int64) ([]chart, int, error) {
-	hours, step := 24, int64(300)
+// span is the time a chart covers.
+type span struct {
+	Hours          int
+	From, To, Step int64
+}
+
+// period starts with the first measure when there are not enough of them to fill the time asked.
+func (s *Server) period(c *Ctx, env int64) span {
+	p := span{Hours: 24, To: store.Now()}
 	switch c.R.URL.Query().Get("h") {
 	case "1":
-		hours, step = 1, 60
+		p.Hours = 1
 	case "168":
-		hours, step = 168, 1800
+		p.Hours = 168
 	}
-	to := store.Now()
-	from := to - int64(hours)*3600
-	points, err := s.Deploys.Points(env, from, step)
-	if err != nil {
-		return nil, hours, err
+	p.From = p.To - int64(p.Hours)*3600
+	var first sql.NullInt64
+	if s.DB.QueryRow("SELECT MIN(at) FROM samples WHERE env_id = ? AND at >= ?", env, p.From).Scan(&first); first.Valid {
+		p.From = max(p.From, min(first.Int64, p.To-600))
 	}
-	pick := func(title, unit string, top float64, get func(ci.Point) float64) chart {
-		return newChart(tr(c.Lang, title), unit, top, points, get, from, to, step)
+	p.Step = max(60, (p.To-p.From)/300/60*60)
+	return p
+}
+
+// charts draws one environment, or the machine when its totals are given.
+func (s *Server) charts(c *Ctx, p span, points []ci.Point, memory, disk int64) []chart {
+	at := make([]int64, len(points))
+	for i, x := range points {
+		at[i] = x.At
 	}
+	get := func(f func(ci.Point) float64) []float64 {
+		v := make([]float64, len(points))
+		for i, x := range points {
+			v[i] = f(x)
+		}
+		return v
+	}
+	t := func(s string) string { return tr(c.Lang, s) }
 	top := 0.0
-	if env == 0 {
+	if memory > 0 {
 		top = 100
 	}
 	out := []chart{
-		pick("Processor", "percent", top, func(p ci.Point) float64 { return p.CPU }),
-		pick("Memory", "byte", float64(memory), func(p ci.Point) float64 { return float64(p.Memory) }),
+		newChart(chart{Title: t("Processor"), Unit: "percent", Scale: top}, p, at, []series{{Name: t("Processor"), Slot: 1, v: get(func(x ci.Point) float64 { return x.CPU })}}),
+		newChart(chart{Title: t("Memory"), Unit: "byte", Scale: float64(memory)}, p, at, []series{{Name: t("Memory"), Slot: 2, v: get(func(x ci.Point) float64 { return float64(x.Memory) })}}),
 	}
-	if env == 0 {
-		out = append(out, pick("Disk", "byte", float64(disk), func(p ci.Point) float64 { return float64(p.Disk) }))
+	if disk > 0 {
+		return append(out, newChart(chart{Title: t("Disk"), Unit: "byte", Scale: float64(disk)}, p, at, []series{{Name: t("Disk"), Slot: 3, v: get(func(x ci.Point) float64 { return float64(x.Disk) })}}))
 	}
-	return out, hours, nil
+	return append(out, network(c, p, at, get(func(x ci.Point) float64 { return float64(x.In) }), get(func(x ci.Point) float64 { return float64(x.Out) })))
+}
+
+func network(c *Ctx, p span, at []int64, in, out []float64) chart {
+	return newChart(chart{Title: tr(c.Lang, "Network"), Unit: "rate"}, p, at, []series{{Name: tr(c.Lang, "Received"), Slot: 1, v: in}, {Name: tr(c.Lang, "Sent"), Slot: 2, v: out}})
 }
 
 // ---- tasks
@@ -277,6 +302,14 @@ func (s *Server) tasksTab(c *Ctx, e store.Env) error {
 	return s.tab(c, e, "tasks", "Tasks", map[string]any{"Doc": "tasks", "Tasks": out, "Runs": runs, "Names": names, "Form": form, "Services": services, "Clock": time.Now().Format("15:04 MST")})
 }
 
+// tasksDone goes back to the page the form was on.
+func (s *Server) tasksDone(c *Ctx, e store.Env) error {
+	if c.Form("from") == "all" {
+		return c.Go("/-/schedules")
+	}
+	return c.Go(envPath(c.Repo, e) + "/tasks")
+}
+
 func (s *Server) saveTask(c *Ctx, e store.Env) error {
 	t := store.Task{Name: c.Form("name"), Service: c.Form("service"), Command: strings.TrimSpace(strings.ReplaceAll(c.R.FormValue("command"), "\r\n", "\n")), Cron: c.Form("cron")}
 	if t.Name == "" || len(t.Name) > 100 || t.Command == "" || len(t.Command) > 10_000 || strings.Contains(t.Command, "\x00") || len(t.Service) > 25 {
@@ -295,7 +328,7 @@ func (s *Server) saveTask(c *Ctx, e store.Env) error {
 	if err != nil {
 		return err
 	}
-	return c.Go(envPath(c.Repo, e) + "/tasks")
+	return s.tasksDone(c, e)
 }
 
 func (s *Server) changeTask(c *Ctx, e store.Env) error {
@@ -337,7 +370,7 @@ func (s *Server) changeTask(c *Ctx, e store.Env) error {
 	default:
 		return errNotFound
 	}
-	return c.Go(envPath(c.Repo, e) + "/tasks")
+	return s.tasksDone(c, e)
 }
 
 func (s *Server) taskRun(c *Ctx, e store.Env) (store.TaskRun, error) {

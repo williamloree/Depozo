@@ -11,6 +11,10 @@ import (
 type Machine struct {
 	MemoryUsed, MemoryTotal int64
 	DiskUsed, DiskTotal     int64
+	SwapUsed, SwapTotal     int64
+	Load                    [3]float64
+	Uptime                  int64 // seconds
+	Model                   string
 	busy, total             uint64
 }
 
@@ -29,7 +33,7 @@ func ReadMachine(folder string) (m Machine, ok bool) {
 		}
 	}
 	b, _ = os.ReadFile("/proc/meminfo")
-	var free int64
+	var free, swap int64
 	for l := range strings.Lines(string(b)) {
 		var k string
 		var n int64
@@ -39,9 +43,26 @@ func ReadMachine(folder string) (m Machine, ok bool) {
 			m.MemoryTotal = n << 10
 		case "MemAvailable:":
 			free = n << 10
+		case "SwapTotal:":
+			m.SwapTotal = n << 10
+		case "SwapFree:":
+			swap = n << 10
 		}
 	}
-	m.MemoryUsed = m.MemoryTotal - free
+	m.MemoryUsed, m.SwapUsed = m.MemoryTotal-free, m.SwapTotal-swap
+	b, _ = os.ReadFile("/proc/loadavg")
+	fmt.Sscan(string(b), &m.Load[0], &m.Load[1], &m.Load[2])
+	b, _ = os.ReadFile("/proc/uptime")
+	var up float64
+	fmt.Sscan(string(b), &up)
+	m.Uptime = int64(up)
+	b, _ = os.ReadFile("/proc/cpuinfo")
+	for l := range strings.Lines(string(b)) {
+		if k, v, _ := strings.Cut(l, ":"); strings.TrimSpace(k) == "model name" {
+			m.Model = strings.TrimSpace(v)
+			break
+		}
+	}
 	var st syscall.Statfs_t
 	if syscall.Statfs(folder, &st) == nil {
 		m.DiskTotal = int64(st.Blocks) * int64(st.Bsize)

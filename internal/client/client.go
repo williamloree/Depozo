@@ -16,6 +16,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/williamloree/depozo/internal/tools"
 )
 
 // account is what login keeps for one server.
@@ -84,16 +86,11 @@ func (a api) request(method, path string, body io.Reader) (*http.Response, error
 		return nil, err
 	}
 	if res.StatusCode != 200 {
-		defer res.Body.Close()
-		var e struct{ Error string }
-		json.NewDecoder(io.LimitReader(res.Body, 1<<16)).Decode(&e)
 		if res.StatusCode == 401 && a.key != "" {
+			res.Body.Close()
 			return nil, errors.New("this computer's key was refused: run depozo login " + a.server)
 		}
-		if e.Error == "" {
-			e.Error = "the server answered " + res.Status + ", check the address"
-		}
-		return nil, errors.New(e.Error)
+		return nil, tools.Error(res)
 	}
 	return res, nil
 }

@@ -10,8 +10,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/williamloree/depozo/internal/ci"
 )
 
 // fakeS3 keeps files in memory, like Cloudflare R2 would.
@@ -173,9 +171,88 @@ func TestNewVersion(t *testing.T) {
 
 func TestChart(t *testing.T) {
 	t.Parallel()
-	points := []ci.Point{{At: 0, CPU: 10}, {At: 60, CPU: 30}, {At: 6000, CPU: 20}}
-	c := newChart("x", "percent", 0, points, func(p ci.Point) float64 { return p.CPU }, 0, 6000, 60)
-	if c.Line != "M0.0 80.0h0L10.0 40.0M1000.0 60.0h0" || c.Top != "50.0 %" || c.High != "30.0 %" {
+	p, at := span{From: 0, To: 6000, Step: 60}, []int64{0, 60, 6000}
+	c := newChart(chart{Unit: "percent"}, p, at, []series{{v: []float64{10, 30, 20}}})
+	if s := c.Series[0]; s.Line != "M0.0 80.0h0L10.0 40.0M1000.0 60.0h0" || s.Area != "M0.0 80.0L10.0 40.0L10.0 100.0L0.0 100.0ZM1000.0 60.0L1000.0 100.0Z" || c.Top != "50.0 %" || c.High != "30.0 %" {
 		t.Errorf("%+v", c)
+	}
+	c = newChart(chart{Unit: "percent", Stacked: true}, p, at, []series{{v: []float64{10, 30, 20}}, {v: []float64{10, 10, 20}}})
+	if s := c.Series[1]; s.Line != "M0.0 60.0h0L10.0 20.0M1000.0 20.0h0" || c.High != "40.0 %" || s.Now != "20.0 %" {
+		t.Errorf("stacked %+v", c)
+	}
+	if c := newChart(chart{Unit: "byte"}, p, at[:1], []series{{v: []float64{3 << 20}}}); c.Top != "5.0 MB" {
+		t.Error("scale", c.Top)
+	}
+}
+
+// TestMCP goes through the address, with a key: the same rights as its owner.
+func TestMCP(t *testing.T) {
+	t.Parallel()
+	s := start(t, t.TempDir())
+	boss := user(t, s, "boss", true)
+	sam := user(t, s, "sam", false)
+	boss.post("/new", "name", "private")
+	call := func(p *person, tool, args string) string {
+		r := httptest.NewRequest("POST", "/api/v1/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"`+tool+`","arguments":`+args+`}}`))
+		r.Header.Set("Authorization", "Bearer "+p.key)
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Accept", "application/json, text/event-stream")
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, r)
+		return w.Body.String()
+	}
+	if b := call(boss, "list_repos", "{}"); !strings.Contains(b, "private") {
+		t.Error(b)
+	}
+	if b := call(sam, "list_repos", "{}"); strings.Contains(b, "private") {
+		t.Error("someone else sees it", b)
+	}
+	if b := call(sam, "server_state", "{}"); !strings.Contains(b, "isError") {
+		t.Error("everyone reads the server", b)
+	}
+	if b := call(sam, "create_project", `{"name":"tool","repository":false}`); strings.Contains(b, "isError") {
+		t.Error(b)
+	}
+	if r, err := s.DB.Repo("tool"); err != nil || r.Code {
+		t.Error("project", r, err)
+	}
+	w := httptest.NewRecorder()
+	s.ServeHTTP(w, httptest.NewRequest("POST", "/api/v1/mcp", strings.NewReader("{}")))
+	if w.Code != 401 {
+		t.Error("no key", w.Code)
+	}
+}
+
+func TestHome(t *testing.T) {
+	t.Parallel()
+	s := start(t, t.TempDir())
+	boss, sam := user(t, s, "boss", true), user(t, s, "sam", false)
+	boss.post("/new", "name", "old")
+	if code, _ := sam.post("/old/edit", "name", "mine"); code != 404 {
+		t.Error("renamed by a stranger", code)
+	}
+	if code, b := boss.post("/old/edit", "name", "new-name", "description", "About it"); code != 303 {
+		t.Fatal(code, b)
+	}
+	if _, b := boss.get("/"); !strings.Contains(b, "new-name") || !strings.Contains(b, "About it") {
+		t.Error("not renamed")
+	}
+	if code, _ := sam.post("/-/name", "name", "Hacked"); code != 403 {
+		t.Error("name", code)
+	}
+	boss.post("/-/name", "name", "My <Corp>")
+	for _, p := range []string{"/-/home", "/-/services", "/-/monitoring", "/-/schedules", "/-/backups", "/-/backups?with=r2", "/-/backups?with=s3", "/-/backups?with=save", "/-/server", "/-/mcp", "/account", "/members"} {
+		if code, b := boss.get(p); code != 200 || !strings.Contains(b, "My &lt;Corp&gt;") {
+			t.Error(p, code)
+		}
+	}
+	if _, b := sam.get("/-/services"); strings.Contains(b, "new-name") {
+		t.Error("a stranger sees the service")
+	}
+	if code, b := boss.post("/-/backups/first", "hour", "3", "keep", "7"); code != 303 {
+		t.Error(code, b)
+	}
+	if _, b := boss.get("/-/backups"); strings.Contains(b, "/-/backups/first") {
+		t.Error("the guide comes back")
 	}
 }

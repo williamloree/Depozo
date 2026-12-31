@@ -5,29 +5,41 @@ import (
 	"fmt"
 	"math"
 	"strings"
-
-	"github.com/williamloree/depozo/internal/ci"
 )
 
-// chart is one line over time, drawn here: the page needs no library.
+// chart is drawn here: the page needs no library.
 type chart struct {
-	Title, Unit    string
-	Line, Area     string // SVG paths in a box of 1000 by 100
-	Now, High, Top string
-	From, To       int64
-	Data           string // [[seconds, value], …] for the pointer
-	Scale          float64
-	Rows           []chartRow
+	Title, About, Unit string
+	Series             []series
+	Stacked            bool // each line stands on the one before
+	Scale              float64
+	Top, Half          string
+	Now, High          string
+	From, To           int64
+	Data, Names        string // [[seconds, value, …], …] for the pointer, and what the values are
+	Ticks              []int64
+	Rows               []chartRow
+}
+
+type series struct {
+	Name       string
+	Slot       int    // its colour, 0 for the rest
+	Line, Area string // SVG paths in a box of 1000 by 100
+	Now        string
+	v          []float64
 }
 
 type chartRow struct {
-	At    int64
-	Value string
+	At     int64
+	Values []string
 }
 
 func show(unit string, v float64) string {
-	if unit == "percent" {
+	switch unit {
+	case "percent":
 		return fmt.Sprintf("%.1f %%", v)
+	case "rate":
+		return size(int64(v)) + "/s"
 	}
 	return size(int64(v))
 }
@@ -46,52 +58,88 @@ func roundUp(v float64) float64 {
 	return 10 * p
 }
 
-func newChart(title, unit string, top float64, points []ci.Point, get func(ci.Point) float64, from, to, step int64) chart {
-	c := chart{Title: title, Unit: unit, From: from, To: to}
-	if len(points) == 0 {
+// newChart draws the values of each series at the given times. A scale of 0 follows them.
+func newChart(c chart, p span, at []int64, list []series) chart {
+	c.From, c.To, c.Series = p.From, p.To, list
+	if len(at) == 0 {
+		c.Series = nil
 		return c
 	}
-	high := 0.0
-	for _, p := range points {
-		high = max(high, get(p))
-	}
-	if top < high || top == 0 {
-		if top = roundUp(high); unit == "byte" {
-			const mb = 1 << 20
-			top = roundUp(high/mb) * mb
-		}
-	}
-	var line, area strings.Builder
-	data := make([][2]float64, len(points))
-	var last int64
-	start := ""
-	x := func(at int64) string { return fmt.Sprintf("%.1f", max(0, float64(at-from))/float64(to-from)*1000) }
-	for i, p := range points {
-		v := get(p)
-		data[i] = [2]float64{float64(p.At), math.Round(v*100) / 100}
-		at := fmt.Sprintf("%s %.1f", x(p.At), 100-v/top*100)
-		if i == 0 || p.At-last > 3*step { // nothing was measured in between: leave a hole
-			if i > 0 {
-				fmt.Fprintf(&area, "L%s 100Z", x(last))
+	high, now := 0.0, 0.0
+	for i := range at {
+		sum := 0.0
+		for _, s := range list {
+			if c.Stacked {
+				sum += s.v[i]
+			} else {
+				sum = max(sum, s.v[i])
 			}
-			start = "M"
-			fmt.Fprintf(&area, "M%s 100L%s", x(p.At), at)
-		} else {
-			start = "L"
-			fmt.Fprintf(&area, "L%s", at)
 		}
-		line.WriteString(start + at)
-		if start == "M" {
-			line.WriteString("h0") // a lone measure shows as a dot
-		}
-		last = p.At
+		high, now = max(high, sum), sum
 	}
-	fmt.Fprintf(&area, "L%s 100Z", x(last))
+	if c.Scale < high || c.Scale == 0 {
+		unit := 1.0
+		if c.Unit != "percent" {
+			for unit = 1 << 10; unit*1024 <= high; unit *= 1024 {
+			}
+		}
+		c.Scale = roundUp(high/unit) * unit
+	}
+	x := func(i int) string {
+		return fmt.Sprintf("%.1f", max(0, float64(at[i]-p.From))/float64(p.To-p.From)*1000)
+	}
+	base, names := make([]float64, len(at)), make([]string, len(list))
+	for n := range list {
+		s := &list[n]
+		names[n] = s.Name
+		y := func(i int, v float64) string { return fmt.Sprintf("%s %.1f", x(i), 100-v/c.Scale*100) }
+		var line, area strings.Builder
+		first := 0
+		for i := range at {
+			sum := base[i] + s.v[i]
+			if i == 0 || at[i]-at[i-1] > 3*p.Step { // nothing was measured in between: leave a hole
+				first = i
+				line.WriteString("M" + y(i, sum) + "h0") // a lone measure shows as a dot
+				area.WriteString("M" + y(i, sum))
+			} else {
+				line.WriteString("L" + y(i, sum))
+				area.WriteString("L" + y(i, sum))
+			}
+			if i == len(at)-1 || at[i+1]-at[i] > 3*p.Step {
+				for j := i; j >= first; j-- {
+					area.WriteString("L" + y(j, base[j]))
+				}
+				area.WriteString("Z")
+			}
+		}
+		if c.Stacked {
+			for i := range at {
+				base[i] += s.v[i]
+			}
+		}
+		s.Line, s.Area, s.Now = line.String(), area.String(), show(c.Unit, s.v[len(at)-1])
+	}
+	data := make([][]float64, len(at))
+	for i, t := range at {
+		data[i] = []float64{float64(t)}
+		for _, s := range list {
+			data[i] = append(data[i], math.Round(s.v[i]*100)/100)
+		}
+		if i%max(1, len(at)/24) == 0 {
+			r := chartRow{At: t}
+			for _, s := range list {
+				r.Values = append(r.Values, show(c.Unit, s.v[i]))
+			}
+			c.Rows = append(c.Rows, r)
+		}
+	}
 	b, _ := json.Marshal(data)
-	c.Line, c.Area, c.Data, c.Scale = line.String(), area.String(), string(b), top
-	c.Now, c.High, c.Top = show(unit, get(points[len(points)-1])), show(unit, high), show(unit, top)
-	for i := 0; i < len(points); i += max(1, len(points)/24) {
-		c.Rows = append(c.Rows, chartRow{points[i].At, show(unit, get(points[i]))})
+	c.Data = string(b)
+	b, _ = json.Marshal(names)
+	c.Names = string(b)
+	c.Now, c.High, c.Top, c.Half = show(c.Unit, now), show(c.Unit, high), show(c.Unit, c.Scale), show(c.Unit, c.Scale/2)
+	for i := range int64(5) {
+		c.Ticks = append(c.Ticks, p.From+(p.To-p.From)*i/4)
 	}
 	return c
 }

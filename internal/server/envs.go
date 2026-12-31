@@ -669,6 +669,9 @@ func (s *Server) envLogs(c *Ctx, e store.Env) error {
 			return dockerErr(err)
 		}
 	}
+	if c.API {
+		return c.JSON(map[string]any{"containers": names, "container": pick, "log": text})
+	}
 	if c.R.URL.Query().Has("plain") {
 		c.W.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		c.W.Header().Set("Cache-Control", "no-store")

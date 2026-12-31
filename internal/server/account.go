@@ -261,6 +261,9 @@ func (s *Server) addKey(c *Ctx) error {
 	if err != nil {
 		return err
 	}
+	if c.Form("for") == "mcp" {
+		return s.ok(c, "mcp.html", "MCP", map[string]any{"Tab": "mcp", "Doc": "mcp", "Fresh": key})
+	}
 	return s.accountPage(c, key)
 }
 

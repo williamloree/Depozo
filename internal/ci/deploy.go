@@ -983,6 +983,10 @@ type used struct {
 			File int64 `json:"inactive_file"`
 		}
 	} `json:"memory_stats"`
+	Networks map[string]struct {
+		In  uint64 `json:"rx_bytes"`
+		Out uint64 `json:"tx_bytes"`
+	} `json:"networks"`
 	CPU cpu `json:"cpu_stats"`
 	Pre cpu `json:"precpu_stats"`
 }

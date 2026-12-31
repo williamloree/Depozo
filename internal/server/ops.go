@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -36,6 +37,7 @@ func (s *Server) serverRoutes() []route {
 		{"POST /-/server/update", owner, false, s.update},
 		{"GET /-/backups", owner, false, s.backupsPage},
 		{"GET /-/backups/file", owner, false, s.fullBackup},
+		{"POST /-/backups/first", owner, false, s.firstBackup},
 		{"POST /-/backups/storage", owner, false, s.saveStorage},
 		{"POST /-/backups/now", owner, false, s.sendBackup},
 	}
@@ -64,50 +66,15 @@ func (s *Server) housekeeping(ctx context.Context) {
 	}
 }
 
-// ---- the machine
+// ---- the server
 
 func (s *Server) serverPage(c *Ctx) error {
-	m, ok := ci.ReadMachine(s.Data)
-	charts, hours, err := s.charts(c, 0, m.MemoryTotal, m.DiskTotal)
-	if err != nil {
-		return err
-	}
-	type line struct {
-		Repo, Env string
-		ci.Part
-	}
-	var list []line
-	warn := ""
-	if s.Apps != nil {
-		parts, err := s.Deploys.Status(c.Context(), 0)
-		if err != nil {
-			warn = "Docker does not answer: the states below may be old."
-		}
-		envs, err := store.List(s.DB, store.ScanEnv, store.EnvQuery+"ORDER BY e.repo_id, e.pull, e.id")
-		if err != nil {
-			return err
-		}
-		names := map[int64]string{}
-		repos, err := s.repos(c.U)
-		if err != nil {
-			return err
-		}
-		for _, r := range repos {
-			names[r.ID] = r.Name
-		}
-		for _, e := range envs {
-			for _, p := range parts[e.ID] {
-				list = append(list, line{names[e.RepoID], e.Name, p})
-			}
-		}
-	}
 	var alerts alertSetting
 	s.Deploys.Setting("alerts", &alerts)
 	var news newsSetting
 	s.Deploys.Setting("news", &news)
 	failed, _ := os.ReadFile(filepath.Join(s.Data, ci.UpdateError))
-	data := map[string]any{"Tab": "server", "Doc": "server", "M": m, "Known": ok, "Charts": charts, "Hours": hours, "Parts": list, "Warn": warn,
-		"Alerts": alerts.Address != "", "News": news, "New": s.news.Load(), "Failed": string(failed), "Os": runtime.GOOS + "/" + runtime.GOARCH}
+	data := map[string]any{"Tab": "server", "Doc": "server", "Alerts": alerts.Address != "", "News": news, "New": s.news.Load(), "Failed": string(failed), "Os": runtime.GOOS + "/" + runtime.GOARCH}
 	if err := s.Deploys.CanUpdate(c.Context()); err != nil {
 		data["Manual"] = err.Error()
 	}
@@ -217,31 +184,71 @@ func (s *Server) plan() planSetting {
 }
 
 func (s *Server) backupsPage(c *Ctx) error {
-	repos, err := s.repos(c.U)
+	list, err := s.services(c)
 	if err != nil {
 		return err
 	}
-	type line struct {
-		Repo string
-		store.Env
-	}
-	var list []line
-	for _, r := range repos {
-		envs, err := s.DB.Envs(r.ID)
-		if err != nil {
-			return err
-		}
-		for _, e := range envs {
-			if e.Pull == 0 {
-				list = append(list, line{r.Name, e})
-			}
-		}
-	}
-	b := s.Deploys.Bucket()
+	list = slices.DeleteFunc(list, func(v service) bool { return v.Pull != 0 })
+	var g guideSetting
+	s.Deploys.Setting("guide", &g)
+	b, with := s.Deploys.Bucket(), c.R.URL.Query().Get("with")
+	data := map[string]any{"Tab": "backups", "Doc": "backups", "Envs": list, "Plan": s.plan(), "Hours": dayHours, "Clock": time.Now().Format("15:04 MST"), "With": with, "Far": b != nil}
 	if b == nil {
 		b = &s3.Bucket{Region: "auto"}
 	}
-	return s.ok(c, "backups.html", "Backups", map[string]any{"Tab": "backups", "Doc": "backups", "Envs": list, "B": b, "Plan": s.plan(), "Hours": dayHours, "Clock": time.Now().Format("15:04 MST")})
+	data["B"] = b
+	if !g.Done && (with == "save" || !data["Far"].(bool)) { // the first time, one question after the other
+		return s.ok(c, "backups_first.html", "Backups", data)
+	}
+	return s.ok(c, "backups.html", "Backups", data)
+}
+
+// guideSetting remembers that the owner has set the backups up once.
+type guideSetting struct{ Done bool }
+
+// firstBackup ends the guide: the chosen services are saved now, then each day.
+func (s *Server) firstBackup(c *Ctx) error {
+	hour, keep, err := readPlan(c)
+	if err != nil {
+		return err
+	}
+	list, err := s.services(c)
+	if err != nil {
+		return err
+	}
+	var chosen []store.Env
+	for _, v := range list {
+		if v.Pull != 0 {
+			continue
+		}
+		at := hour
+		if c.Form(fmt.Sprintf("env%d", v.ID)) == "" {
+			at = -1
+		} else {
+			chosen = append(chosen, v.Env)
+		}
+		if _, err := s.DB.Exec("UPDATE envs SET save_hour = ?, save_keep = ? WHERE id = ?", at, keep, v.ID); err != nil {
+			return err
+		}
+	}
+	if err := s.Deploys.SetSetting("guide", guideSetting{true}); err != nil {
+		return err
+	}
+	far := s.Deploys.Bucket() != nil
+	go func() { // may be long: the page shows what is done
+		ctx := context.Background()
+		for _, e := range chosen {
+			if err := s.Deploys.Save(ctx, e, time.Minute); err != nil && !errors.Is(err, ci.ErrNothing) {
+				slog.Error("first backup", "env", e.Name, "err", err)
+			}
+		}
+		if far {
+			if err := s.remoteBackup(ctx); err != nil {
+				slog.Error("first backup", "err", err)
+			}
+		}
+	}()
+	return c.Go("/-/backups?started=1")
 }
 
 func (s *Server) saveStorage(c *Ctx) error {
@@ -282,6 +289,9 @@ func (s *Server) saveStorage(c *Ctx) error {
 	p.Hour, p.Keep, p.Since = hour, keep, store.Now()
 	if err := errors.Join(s.Deploys.SetSetting("storage", b), s.Deploys.SetSetting("plan", p)); err != nil {
 		return err
+	}
+	if c.Form("guide") != "" {
+		return c.Go("/-/backups?with=save")
 	}
 	return c.Go("/-/backups")
 }

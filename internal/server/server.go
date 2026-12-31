@@ -207,7 +207,18 @@ func (c *Ctx) Int(k string) int64 {
 	return n
 }
 
+// Theme is dark unless this browser asked for the light one.
+func (c *Ctx) Theme() string {
+	if k, err := c.R.Cookie("theme"); err == nil && k.Value == "light" {
+		return "light"
+	}
+	return "dark"
+}
+
 func (c *Ctx) Go(path string) error {
+	if c.API {
+		return c.JSON(map[string]bool{"ok": true})
+	}
 	http.Redirect(c.W, c.R, path, http.StatusSeeOther)
 	return nil
 }
@@ -360,7 +371,7 @@ func (s *Server) ok(c *Ctx, tmpl, title string, data map[string]any) error {
 const csp = "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; img-src 'self' https: data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
 
 func (s *Server) build() {
-	s.routes = slices.Concat(s.webRoutes(), s.repoRoutes(), s.envRoutes(), s.serverRoutes(), s.apiRoutes())
+	s.routes = slices.Concat(s.webRoutes(), s.repoRoutes(), s.envRoutes(), s.serverRoutes(), s.homeRoutes(), s.apiRoutes())
 	system, repos := http.NewServeMux(), http.NewServeMux()
 	for _, rt := range s.routes {
 		if strings.Contains(rt.pattern, " /{repo}") {

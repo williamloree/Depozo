@@ -75,8 +75,18 @@ var templates = func() map[string]*template.Template {
 			"bare":  func(u string) string { return u[strings.Index(u, "://")+3:] },
 			"join":  path.Join,
 			"icon":  icon, "css": func() string { return cssURL }, "js": func() string { return jsURL }, "avatar": avatar, "crumbs": crumbs, "fid": fileID, "took": took, "stateIcon": stateIcon,
-			"add": func(a, b int) int { return a + b },
-			"has": func(list []string, s string) bool { return slices.Contains(list, s) },
+			"kindIcon": kindIcon, "kindName": kindName,
+			"add":  func(a, b int) int { return a + b },
+			"rate": func(n int64) string { return size(n) + "/s" },
+			"env": func(tab string) string {
+				e, ok := strings.CutPrefix(tab, "env:")
+				if !ok {
+					return ""
+				}
+				return e
+			},
+			"long": func(sec int64) string { return long(l, sec) },
+			"has":  func(list []string, s string) bool { return slices.Contains(list, s) },
 			"dict": func(kv ...any) map[string]any {
 				m := map[string]any{}
 				for i := 0; i+1 < len(kv); i += 2 {
@@ -96,6 +106,17 @@ func escapePath(p string) string {
 		parts[i] = url.PathEscape(parts[i])
 	}
 	return strings.Join(parts, "/")
+}
+
+// long says for how long something has been running.
+func long(lang string, sec int64) string {
+	switch {
+	case sec >= 86400:
+		return tr(lang, "%d days", sec/86400)
+	case sec >= 3600:
+		return tr(lang, "%d hours", sec/3600)
+	}
+	return tr(lang, "%d minutes", sec/60)
 }
 
 func size(n int64) string {
@@ -174,12 +195,12 @@ func highlight(name, src string) template.HTML {
 
 func static() http.Handler {
 	var css bytes.Buffer
-	// Each theme in its own block: the dark one does not override every light colour.
-	css.WriteString("@media (prefers-color-scheme: light) {\n")
-	codeFormat.WriteCSS(&css, styles.Get("github"))
-	css.WriteString("}\n@media (prefers-color-scheme: dark) {\n")
-	codeFormat.WriteCSS(&css, styles.Get("github-dark"))
-	css.WriteString("}\n.bg, .chroma { background: none }\n")
+	for _, t := range [][2]string{{"light", "github"}, {"dark", "github-dark"}} {
+		css.WriteString(":root[data-theme=" + t[0] + "] {\n")
+		codeFormat.WriteCSS(&css, styles.Get(t[1]))
+		css.WriteString("}\n")
+	}
+	css.WriteString(".bg, .chroma { background: none !important }\n")
 	files, _ := fs.Sub(web, "web/static")
 	h := http.StripPrefix("/static/", http.FileServerFS(files))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
