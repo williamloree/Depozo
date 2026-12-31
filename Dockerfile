@@ -6,7 +6,7 @@ COPY . .
 ARG TARGETOS TARGETARCH VERSION=dev
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o /depozo ./cmd/depozo
 
-FROM alpine:3.23
+FROM alpine:3.25
 LABEL org.opencontainers.image.source=https://github.com/williamloree/Depozo
 RUN apk add --no-cache git su-exec tini ca-certificates tzdata && adduser -D -H -u 1000 depozo && mkdir /data && chown depozo /data
 COPY --from=build /depozo /usr/local/bin/depozo
