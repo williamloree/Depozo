@@ -576,7 +576,7 @@ func TestDataLive(t *testing.T) {
 	if code, b := boss.post("/-/backups/now"); code != 303 {
 		t.Fatal(code, b)
 	}
-	if len(far.names("here/_depozo/")) != 1 || len(far.names("here/data-live/")) != 1 {
+	if len(far.names("here/_depozo/")) != 1 || len(far.names("here/data-live-")) != 1 {
 		t.Fatal("remote copies", far.names(""))
 	}
 

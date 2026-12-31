@@ -102,6 +102,8 @@ main.side { display: grid; grid-template-columns: 13rem minmax(0, 1fr); gap: 1.7
 .box, .card { background: var(--bg); border: 1px solid var(--line); border-radius: 8px }
 .box { margin: 0 0 1.25rem }
 .card { padding: 1.1rem 1.25rem 1.25rem; margin: 0 0 1.25rem }
+.card > label:first-child, .card > h2:first-child { margin-top: 0 }
+main > h1:has(+ :is(.card, .tiles)) { margin-bottom: 1rem }
 .card > .box, .card > .copy { margin-block: .8rem }
 .bar { display: flex; align-items: center; gap: .6rem; padding: .5rem 1rem; min-height: 2.75rem; margin: 0; background: var(--sub); border-bottom: 1px solid var(--line); border-radius: 7px 7px 0 0 }
 .bar .btn, .bar button { min-height: 1.75rem; padding-block: .1rem }

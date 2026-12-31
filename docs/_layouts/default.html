@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="{{ page.lang }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ page.title }} · Depozo</title>
+<meta name="description" content="{{ page.description | escape }}">
+<link rel="icon" href="{{ '/logo.svg' | relative_url }}">
+<link rel="stylesheet" href="{{ '/style.css' | relative_url }}">
+</head>
+<body>
+{%- assign fr = false -%}{%- if page.lang == 'fr' %}{% assign fr = true %}{% endif %}
+{%- assign file = page.url | split: '/' | last | default: '' -%}
+{%- if page.name == 'index.md' %}{% assign file = '' %}{% endif %}
+<a class="skip" href="#main">{% if fr %}Aller au contenu{% else %}Skip to content{% endif %}</a>
+<header>
+<a class="brand" href="{% if fr %}{{ '/fr/' | relative_url }}{% else %}{{ '/' | relative_url }}{% endif %}"><img src="{{ '/logo.svg' | relative_url }}" width="26" height="26" alt="">Depozo</a>
+<nav aria-label="{% if fr %}Chapitres{% else %}Chapters{% endif %}">
+{%- assign chapters = site.pages | where: 'lang', page.lang | where_exp: 'p', 'p.order' | sort: 'order' %}
+{% for p in chapters %}<a href="{{ p.url | relative_url }}"{% if p.url == page.url %} aria-current="page"{% endif %}>{{ p.title }}</a>
+{% endfor %}</nav>
+<p>{% if fr %}<a href="{{ '/' | append: file | relative_url }}" lang="en">English</a>{% else %}<a href="{{ '/fr/' | append: file | relative_url }}" lang="fr">Français</a>{% endif %} · <a href="https://github.com/williamloree/Depozo">GitHub</a></p>
+</header>
+<main id="main"><h1>{{ page.title }}</h1>
+{{ content }}</main>
+</body>
+</html>

@@ -1,0 +1,9 @@
+# The documentation, served by GitHub Pages from this folder.
+title: Depozo
+url: https://williamloree.github.io
+baseurl: /Depozo
+defaults:
+  - scope: { path: "" }
+    values: { layout: default, lang: en }
+  - scope: { path: fr }
+    values: { lang: fr }

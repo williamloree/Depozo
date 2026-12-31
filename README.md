@@ -21,7 +21,7 @@ Depozo garde ton code chez toi, pour toi et les proches que tu invites. Le serve
 
 Le code reste toujours privé. Tu peux quand même ouvrir au public les releases d'un dépôt, pour que tout le monde télécharge ton appli, ou publier son site sur un sous-domaine.
 
-Un dépôt peut aussi faire tourner son application : Depozo construit l'image, la démarre en une ou plusieurs copies, lui donne une adresse avec [Traefik](https://traefik.io) et la remplace à chaque push.
+Un projet peut aussi mettre son application en ligne : Depozo construit l'image, la démarre en une ou plusieurs copies, lui donne une adresse avec [Traefik](https://traefik.io) et la remplace à chaque push. Un projet peut aussi se passer de dépôt, pour un outil fait par d'autres comme Umami ou n8n.
 
 ## Essayer
 
@@ -76,7 +76,7 @@ cd mon-projet
 depozo repo create --push
 ```
 
-C'est tout : `git push` et `git pull` marchent ensuite sans rien régler.
+C'est tout : `git push` et `git pull` marchent ensuite sans rien régler. La documentation complète est dans [docs/fr](docs/fr/index.md).
 
 ## Ce que tu peux faire
 
@@ -86,13 +86,17 @@ C'est tout : `git push` et `git pull` marchent ensuite sans rien régler.
 | **Proches** | Un lien d'invitation, puis un droit par dépôt : lecture, écriture ou gestion. |
 | **Pull requests** | Commentaires par ligne, approbation, fusion ou squash, branche principale protégée. |
 | **Issues** | En Markdown, avec discussion. |
-| **Environnements** | Prod, dev et autres, chacun sur sa branche. Copies multiples, bases de données, journaux, retour arrière. |
+| **Projets** | Avec un dépôt pour ton code, ou sans dépôt pour un outil tout fait. |
+| **Environnements** | Prod, recette, dev et autres. Variables, domaines et redirections, copies multiples, bases de données, retour arrière. |
+| **Suivi** | Courbes de 7 jours, conteneurs et journaux, pour chaque environnement et pour le serveur. Alertes vers Discord ou un webhook. |
+| **Tâches** | Une commande à heure fixe, dans un conteneur. |
 | **Aperçus** | Une adresse temporaire par pull request ouverte. |
 | **CI** | Un fichier court, des étapes dans Docker, des secrets masqués dans le journal. |
 | **Releases** | Notes, fichiers et SHA-256, publics si tu le veux. |
 | **Sites** | La branche `pages`, ou un dossier produit par la CI. |
 | **Import** | Branches et tags depuis GitHub ou GitLab, par HTTPS. |
-| **Sauvegarde** | Tout le serveur dans un fichier, avec `depozo backup`. |
+| **Sauvegardes** | Bases et dossiers chaque nuit, ici et sur Cloudflare R2 ou un stockage S3. Tout Depozo dans un fichier, avec `depozo backup`. |
+| **Mise à jour** | Un bouton. Si la nouvelle version ne répond pas, l'ancienne revient. |
 
 L'interface est en français et en anglais, claire ou sombre selon ton système.
 
@@ -121,15 +125,16 @@ L'assistant peut lire le code, les discussions et les journaux de CI, ouvrir des
 
 ### Les environnements
 
-Le propriétaire autorise un dépôt à lancer des programmes, dans ses réglages. Ensuite, « Créer l'environnement de production » propose trois sources :
+Le propriétaire autorise un projet à lancer des programmes. Un environnement a ensuite quatre sources possibles :
 
 - **Dockerfile** : Depozo construit l'image. Un simple site avec un `index.html` n'en a pas besoin.
 - **Fichier compose** : plusieurs conteneurs. Depozo lit lui-même le fichier et refuse ce qui toucherait au serveur : dossiers de la machine, mode privilégié, réseau de l'hôte. Les ports ne sont pas ouverts, tout passe par l'adresse.
 - **Image toute faite** : Umami, Kaneo, Uptime Kuma et n8n sont préréglés, toute image publique marche aussi.
+- **Fichier compose collé** : plusieurs images publiques, sans dépôt.
 
 Chaque push sur la branche met l'environnement à jour, après la CI si le dépôt en a une. La nouvelle version démarre à côté de l'ancienne et ne la remplace que si elle répond. Avec des dossiers à garder ou un volume, il y a une courte coupure : l'ancienne s'arrête d'abord. Les 5 dernières versions restent prêtes pour un retour arrière.
 
-Postgres et Redis s'ajoutent en cochant une case. L'application trouve leur adresse dans `DATABASE_URL` et `REDIS_URL`. Postgres est sauvegardé chaque nuit, 7 copies sont gardées.
+Postgres et Redis s'ajoutent en cochant une case. L'application trouve leur adresse dans `DATABASE_URL` et `REDIS_URL`. Postgres et les dossiers gardés sont sauvegardés chaque nuit, 7 copies au départ.
 
 ### La CI
 
@@ -149,12 +154,14 @@ Les étapes partagent un dossier et s'arrêtent à la première erreur, ou au bo
 
 ## Mises à jour
 
+Le propriétaire voit « Nouvelle version » en bas du menu, lit ce qui change et clique sur « Mettre à jour ». Depozo copie sa base, télécharge l'image et redémarre. À la main :
+
 ```sh
 docker pull ghcr.io/williamloree/depozo
 docker rm -f depozo   # tes données restent dans le volume
 ```
 
-Relance ensuite la commande d'installation. Fais une sauvegarde avant.
+Relance ensuite la commande d'installation.
 
 Pour restaurer, pars d'un volume vide :
 
@@ -162,7 +169,7 @@ Pour restaurer, pars d'un volume vide :
 docker run --rm -i -v depozo-neuf:/data ghcr.io/williamloree/depozo restore - < sauvegarde.tar.gz
 ```
 
-Après une restauration sur un nouveau serveur, déploie chaque environnement une fois, puis restaure sa base depuis sa page. Les dossiers gardés et les volumes ne sont pas dans la sauvegarde.
+Après une restauration sur un nouveau serveur, déploie chaque environnement une fois, puis restaure ses données depuis son onglet Sauvegardes. `depozo backup` contient les copies présentes sur le serveur ; l'envoi vers R2 les range à part.
 
 Pour publier une version : pousser un tag `v…` sur ce dépôt. GitHub construit la ligne de commande et l'image.
 
@@ -173,7 +180,8 @@ Pour publier une version : pousser un tag `v…` sur ce dépôt. GitHub construi
 | `cmd/depozo` | Le programme : serveur, ligne de commande et mode démo |
 | `internal/server` | Pages, API, Git par HTTPS, sites et releases |
 | `internal/gitx` | Lance le vrai `git` : lecture, fusion, import |
-| `internal/ci` | Pilote Docker : CI, environnements, Traefik et bases |
+| `internal/ci` | Pilote Docker : CI, environnements, Traefik, sauvegardes, tâches, mesures et mise à jour |
+| `internal/s3` | Le stockage distant |
 | `internal/auth` | Mots de passe, clés, chiffrement et calcul des droits |
 | `internal/store` | La base SQLite |
 | `internal/backup` | Sauvegarde et restauration |
@@ -204,7 +212,7 @@ Relevés le 31/12/2026 sur une seule machine (Docker Desktop, Windows 11), avec 
 - **Applications** : une application en ligne est visible par toute personne qui a son adresse. Chaque environnement a son réseau, mais il peut joindre Internet et le réseau du serveur.
 - **Mots de passe** : hachés avec Argon2id. Les clés d'accès sont hachées, les secrets chiffrés.
 - **Sauvegarde** : elle contient la clé de chiffrement. Garde-la en lieu sûr.
-- **Réseau** : Let's Encrypt pour les certificats, ton adresse de déploiement, les imports que tu demandes, et les images Docker de ta CI et de tes environnements. Aucune télémétrie.
+- **Réseau** : Let's Encrypt pour les certificats, les adresses que tu donnes (déploiement, alertes, stockage), les imports que tu demandes, et les images Docker de ta CI et de tes environnements. Une fois par jour, Depozo demande à GitHub s'il existe une nouvelle version, sans rien dire de ton serveur ; tu peux le désactiver. Aucune télémétrie.
 
 Quelqu'un a perdu son mot de passe ? `docker exec depozo depozo reset-password <nom>`
 
@@ -225,7 +233,8 @@ Les spécifications, écrites avec [Spec Kit](https://github.com/github/spec-kit
 ## Limites connues
 
 - Première version : les gros envois derrière un proxy et l'appel de déploiement n'ont pas encore été essayés en conditions réelles.
-- Les environnements n'ont tourné qu'en local : leur HTTPS n'a pas encore été essayé sur un vrai serveur.
+- Les environnements n'ont tourné qu'en local : leur HTTPS n'a pas encore été essayé sur un vrai serveur. L'envoi des sauvegardes a été essayé avec un faux stockage S3, pas encore avec Cloudflare R2.
+- Pas de terminal dans le navigateur, ni de gestion du DNS. Postgres et Redis seulement ; pour MySQL, passe par un fichier compose.
 - Une seule exécution de CI et un seul déploiement à la fois. Un seul serveur, une trentaine d'environnements avec les réglages d'origine de Docker.
 - Pas d'images privées venant d'un autre registre.
 - L'import reprend le code, pas les issues ni les pull requests.

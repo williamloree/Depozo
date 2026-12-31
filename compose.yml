@@ -6,6 +6,7 @@ services:
     ports: ["80:80", "443:443"]
     environment:
       DEPOZO_URL: https://code.example.com
+      # TZ: Europe/Paris   # time zone of tasks and backups
       DEPOZO_PAGES_DOMAIN: pages.example.com # optional
       DEPOZO_TLS: auto # remove it behind a proxy, and publish 8080 instead
       # To run applications: remove DEPOZO_TLS and the ports above, Depozo starts Traefik on 80 and 443.

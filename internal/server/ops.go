@@ -164,7 +164,8 @@ func post(a alertSetting, text string) error {
 		text = string(r[:1500]) + "…"
 	}
 	text = "Depozo: " + text
-	b, _ := json.Marshal(map[string]any{"content": text, "text": text, "allowed_mentions": map[string]any{"parse": []string{}}})
+	slack := strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace(text) // a commit title must not call everyone
+	b, _ := json.Marshal(map[string]any{"content": text, "text": slack, "allowed_mentions": map[string]any{"parse": []string{}}})
 	res, err := hookClient.Post(a.Address, "application/json", bytes.NewReader(b))
 	if err != nil {
 		var u *url.Error

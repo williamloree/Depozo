@@ -72,6 +72,7 @@ var templates = func() map[string]*template.Template {
 			"short": func(s string) string { return s[:min(7, len(s))] },
 			"size":  size,
 			"path":  escapePath,
+			"bare":  func(u string) string { return u[strings.Index(u, "://")+3:] },
 			"join":  path.Join,
 			"icon":  icon, "avatar": avatar, "crumbs": crumbs, "fid": fileID, "took": took, "stateIcon": stateIcon,
 			"add": func(a, b int) int { return a + b },

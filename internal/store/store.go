@@ -361,16 +361,17 @@ type Env struct {
 	SaveKeep   int
 	SavedAt    int64 // last try
 	SaveError  string
+	CreatedAt  int64
 }
 
 // FromCode reports whether a push can change this environment.
 func (e Env) FromCode() bool { return e.Kind == "build" || e.Kind == "compose" }
 
-const EnvQuery = "SELECT e.id, e.repo_id, e.name, e.pull, e.kind, e.branch, e.source, e.service, e.port, e.host, COALESCE((SELECT host FROM domains WHERE env_id = e.id AND main = 1), ''), e.replicas, e.memory, e.folders, e.vars, e.stopped, e.compose, e.save_hour, e.save_keep, e.saved_at, e.save_error FROM envs e "
+const EnvQuery = "SELECT e.id, e.repo_id, e.name, e.pull, e.kind, e.branch, e.source, e.service, e.port, e.host, COALESCE((SELECT host FROM domains WHERE env_id = e.id AND main = 1), ''), e.replicas, e.memory, e.folders, e.vars, e.stopped, e.compose, e.save_hour, e.save_keep, e.saved_at, e.save_error, e.created_at FROM envs e "
 
 func ScanEnv(s Scanner) (Env, error) {
 	var e Env
-	return e, s.Scan(&e.ID, &e.RepoID, &e.Name, &e.Pull, &e.Kind, &e.Branch, &e.Source, &e.Service, &e.Port, &e.Host, &e.Domain, &e.Replicas, &e.Memory, &e.Folders, &e.Vars, &e.Stopped, &e.Compose, &e.SaveHour, &e.SaveKeep, &e.SavedAt, &e.SaveError)
+	return e, s.Scan(&e.ID, &e.RepoID, &e.Name, &e.Pull, &e.Kind, &e.Branch, &e.Source, &e.Service, &e.Port, &e.Host, &e.Domain, &e.Replicas, &e.Memory, &e.Folders, &e.Vars, &e.Stopped, &e.Compose, &e.SaveHour, &e.SaveKeep, &e.SavedAt, &e.SaveError, &e.CreatedAt)
 }
 
 // Envs lists production first, previews last.

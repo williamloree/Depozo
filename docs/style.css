@@ -1,0 +1,25 @@
+:root { color-scheme: light dark; --bg: light-dark(#fff, #14181a); --side: light-dark(#f5f6f1, #1a1f21); --ink: light-dark(#1b211e, #e4e9e5); --soft: light-dark(#59625d, #a0aaa4); --line: light-dark(#dcdfd8, #30373a); --accent: light-dark(#17704a, #6cc79b) }
+* { box-sizing: border-box }
+body { margin: 0; display: grid; grid-template-columns: 15rem minmax(0, 1fr); min-height: 100vh; background: var(--bg); color: var(--ink); font: 1rem/1.65 system-ui, sans-serif }
+a { color: var(--accent) }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
+.skip { position: absolute; left: -99rem }
+.skip:focus { left: 1rem; top: 1rem; background: var(--bg); padding: .5rem 1rem }
+header { background: var(--side); border-right: 1px solid var(--line); padding: 1.5rem 1rem }
+.brand { display: flex; align-items: center; gap: .6rem; font-weight: 700; font-size: 1.15rem; color: var(--ink); text-decoration: none; padding: 0 .7rem }
+nav { display: grid; margin: 1.5rem 0 }
+nav a { color: var(--ink); text-decoration: none; padding: .35rem .7rem; border-radius: 6px }
+nav a:hover { background: var(--line) }
+nav a[aria-current] { font-weight: 600; background: var(--bg); box-shadow: inset 3px 0 var(--accent) }
+header p { padding: 0 .7rem; font-size: .9rem }
+main { padding: 2.5rem clamp(1.2rem, 5vw, 4rem) 5rem; max-width: 52rem }
+h1 { font-size: 2rem; line-height: 1.2; margin: 0 0 1.5rem; text-wrap: balance }
+h2 { font-size: 1.3rem; margin: 2.5rem 0 .6rem }
+h3 { font-size: 1.05rem; margin: 1.8rem 0 .4rem }
+code { font: .9em ui-monospace, Consolas, monospace; background: var(--side); padding: .1em .35em; border-radius: 4px }
+pre { background: var(--side); border: 1px solid var(--line); border-radius: 8px; padding: 1rem; overflow-x: auto; line-height: 1.5 }
+pre code { background: none; padding: 0 }
+table { border-collapse: collapse; width: 100%; display: block; overflow-x: auto }
+th, td { text-align: left; vertical-align: top; padding: .5rem 1rem .5rem 0; border-bottom: 1px solid var(--line) }
+blockquote { margin: 1.5rem 0; padding: .1rem 1.2rem; border-left: 3px solid var(--accent); background: var(--side) }
+@media (max-width: 48rem) { body { display: block } header { border-right: 0; border-bottom: 1px solid var(--line) } nav { grid-template-columns: 1fr 1fr } }

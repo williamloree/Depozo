@@ -26,6 +26,9 @@ import (
 
 func (d *Deployer) saves(env int64) string { return filepath.Join(d.SaveDir, fmt.Sprint(env)) }
 
+// away is the folder of an environment in the remote storage. A later one with the same name must not find the copies.
+func away(e store.Env) string { return fmt.Sprintf("%s-%d/", e.Host, e.CreatedAt) }
+
 const saveTime = "2006-01-02_150405"
 
 // The first versions of Depozo only wrote the database, as .sql.gz.
@@ -94,10 +97,10 @@ func (d *Deployer) Saves(ctx context.Context, e store.Env) ([]Save, error) {
 	if b := d.Bucket(); b != nil {
 		ctx, stop := context.WithTimeout(ctx, 8*time.Second)
 		defer stop()
-		away, remote := b.List(ctx, e.Host+"/")
+		list, remote := b.List(ctx, away(e))
 		err = errors.Join(err, remote)
-		for _, o := range away {
-			name := strings.TrimPrefix(o.Key, e.Host+"/")
+		for _, o := range list {
+			name := strings.TrimPrefix(o.Key, away(e))
 			if saveRe.MatchString(name) {
 				x := m[name]
 				m[name] = Save{Name: name, Size: o.Size, Here: x.Here, Away: true}
@@ -125,7 +128,7 @@ func (d *Deployer) OpenSave(ctx context.Context, e store.Env, name string) (*os.
 	if !errors.Is(err, os.ErrNotExist) || b == nil {
 		return f, err
 	}
-	r, err := b.Get(ctx, e.Host+"/"+name)
+	r, err := b.Get(ctx, away(e)+name)
 	if err != nil {
 		return nil, err
 	}
@@ -242,10 +245,10 @@ func (d *Deployer) send(ctx context.Context, e store.Env, name string) error {
 	if err != nil {
 		return err
 	}
-	if err := b.Put(ctx, e.Host+"/"+name, f, st.Size()); err != nil {
+	if err := b.Put(ctx, away(e)+name, f, st.Size()); err != nil {
 		return err
 	}
-	return Rotate(ctx, *b, e.Host+"/", e.SaveKeep)
+	return Rotate(ctx, *b, away(e), e.SaveKeep)
 }
 
 // Rotate deletes the oldest remote copies under a prefix.

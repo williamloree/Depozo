@@ -2,20 +2,25 @@
 
 [Français](README.md)
 
-Your code and your running applications, on your own server. A small private Git forge that also builds, starts and updates what is in each repository.
+Your code and your running applications, on your own server. A small private Git forge that also builds, starts and updates what each project puts online.
 
 ![Project dashboard](assets/screenshots/projet.png)
 
 - **Private repositories** over HTTPS, with access keys, invitations and rights per repository
 - **Pull requests** with line comments, approval, squash and a protected branch
 - **Issues** in Markdown
-- **Environments** (prod, dev, others): image build, copies, addresses, Postgres and Redis, logs, rollback
+- **Projects** with a repository for your code, or without one for a ready-made tool
+- **Environments** (prod, staging, dev, others): variables, domains and redirections, copies, Postgres and Redis, rollback
+- **Monitoring**: 7 days of curves, containers and logs, for each environment and for the server; alerts to Discord or a webhook
+- **Tasks**: a command at certain times, inside a container
+- **Backups** every night, here and on Cloudflare R2 or any S3 storage
+- **Updates** in one click, with a way back when the new version does not answer
 - **Previews**: a temporary address per open pull request
 - **CI** from one short file: containers, secrets, Docker images, deployment webhook
 - **Releases** you can open to everyone while the code stays private
 - **A public web site** per repository, on its own subdomain
 - **A command line** and an **MCP server** for Claude and other assistants
-- **Import** from GitHub or GitLab, and a **backup** in one command
+- **Import** from GitHub or GitLab, and the whole server in one file with `depozo backup`
 - English and French, light and dark
 
 ## Try it
@@ -72,9 +77,9 @@ For Claude Code: `claude mcp add depozo -- depozo mcp`. The assistant can read, 
 
 Set `DEPOZO_APPS`, drop `DEPOZO_TLS` and the `-p` options: Depozo then starts Traefik, which takes ports 80 and 443 and handles HTTPS for everything, Depozo included. Use a server where nothing else needs these ports, and point `*.apps.example.com` at it.
 
-The owner lets a repository run programs in its settings. An environment comes from a Dockerfile (a plain web site needs none), a compose file, or a public image. Each push to its branch updates it, after CI if there is one. The new version replaces the old one only when it answers. With a volume there is a short cut, because the old version stops first. The last 5 versions are ready for a rollback.
+The owner lets a project run programs. An environment comes from a Dockerfile (a plain web site needs none), a compose file, a public image, or a pasted compose file. Each push to its branch updates it, after CI if there is one. The new version replaces the old one only when it answers. With a volume there is a short cut, because the old version stops first. The last 5 versions are ready for a rollback.
 
-Depozo reads the compose file itself and refuses whatever would reach the server: its folders, privileged mode, the host network. Databases are given to the application in `DATABASE_URL` and `REDIS_URL`; Postgres is saved every night and 7 copies are kept. Other volumes are not in the backup.
+Depozo reads the compose file itself and refuses whatever would reach the server: its folders, privileged mode, the host network. Databases are given to the application in `DATABASE_URL` and `REDIS_URL`; Postgres and kept folders are saved every night, 7 copies at first.
 
 To try it on your computer: `docker compose -f compose.local.yml up --build`.
 
@@ -100,6 +105,7 @@ Steps share one folder and stop at the first failure, or after 30 minutes. One r
 - Neither CI steps, applications nor Traefik can reach Docker. Each environment has its own network, with access to the Internet and to the server's network. Anyone who has its address can see it.
 - Passwords use Argon2id, access keys are stored hashed, secrets are encrypted.
 - A backup contains the encryption key: store it somewhere safe.
+- Once a day, Depozo asks GitHub if there is a new version, and says nothing about your server. You can turn it off. No telemetry.
 - `docker exec depozo depozo reset-password <name>` when someone is locked out.
 
 To restore, use an empty volume:
@@ -110,7 +116,7 @@ docker run --rm -i -v depozo-new:/data ghcr.io/williamloree/depozo restore - < b
 
 ## What it does not do
 
-Several servers, private images from another registry, two deployments at once. HTTPS for environments has not been tried on a real server yet.
+Several servers, private images from another registry, two deployments at once. HTTPS for environments has not been tried on a real server yet, and remote backups only with a fake S3 storage. A terminal in the browser, DNS management, databases other than Postgres and Redis (use a compose file).
 
 SSH, forks, Git LFS, wikis, project boards, e-mail notifications, organisations. If you need these, Forgejo or GitLab will suit you better.
 
