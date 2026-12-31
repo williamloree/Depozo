@@ -10,6 +10,7 @@ import (
 	"syscall"
 
 	"github.com/williamloree/depozo/internal/backup"
+	"github.com/williamloree/depozo/internal/ci"
 	"github.com/williamloree/depozo/internal/client"
 	"github.com/williamloree/depozo/internal/server"
 	"github.com/williamloree/depozo/internal/store"
@@ -29,6 +30,10 @@ func main() {
 		err = restore(args[1:])
 	case "reset-password":
 		err = resetPassword(args[1:])
+	case "replace": // the second half of an update, see ci.Replace
+		if len(args) == 3 {
+			err = ci.Replace(ctx, ci.NewDocker(), dataDir(), args[1], args[2], os.Stdout)
+		}
 	case "version", "--version":
 		fmt.Println("depozo", version)
 	default:
@@ -54,8 +59,15 @@ func dataDir() string {
 	return "/data"
 }
 
+func releases() string {
+	if u := os.Getenv("DEPOZO_RELEASES"); u != "" {
+		return u
+	}
+	return "https://api.github.com/repos/williamloree/Depozo/releases/latest"
+}
+
 func serve(ctx context.Context, args []string) error {
-	conf := server.Config{Data: dataDir(), URL: os.Getenv("DEPOZO_URL"), PagesDomain: os.Getenv("DEPOZO_PAGES_DOMAIN"), AppsURL: os.Getenv("DEPOZO_APPS"), TLS: os.Getenv("DEPOZO_TLS") == "auto", Addr: ":8080", Version: version}
+	conf := server.Config{Data: dataDir(), URL: os.Getenv("DEPOZO_URL"), PagesDomain: os.Getenv("DEPOZO_PAGES_DOMAIN"), AppsURL: os.Getenv("DEPOZO_APPS"), Releases: releases(), TLS: os.Getenv("DEPOZO_TLS") == "auto", Addr: ":8080", Version: version}
 	demo := first(args) == "--demo"
 	if demo {
 		dir, err := os.MkdirTemp("", "depozo-demo-")

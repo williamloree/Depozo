@@ -7,6 +7,7 @@ const units = [['minute', 60], ['hour', 3600], ['day', 86400], ['month', 2629800
 all('time', t => {
   const d = new Date(t.dateTime), s = (d - Date.now()) / 1000
   t.title = d.toLocaleString(lang, { dateStyle: 'full', timeStyle: 'short' })
+  if (t.closest('.clock')) return t.textContent = d.toLocaleString(lang, { dateStyle: 'medium', timeStyle: 'short' })
   if (t.closest('.day')) return t.textContent = d.toLocaleDateString(lang, { dateStyle: 'long' })
   const [unit, n] = units.findLast(([, n]) => Math.abs(s) >= n) ?? ['second', 1]
   t.textContent = unit === 'second' ? ago.format(0, 'second') : ago.format(Math.trunc(s / n), unit)
@@ -90,16 +91,18 @@ if (log) {
   next()
 }
 
+const count = (v, unit) => v.toLocaleString(lang, { style: 'unit', unit, maximumFractionDigits: 1 })
+
 // What an environment uses, and its newest log lines. Nothing is asked while the tab is hidden.
 const every = (sec, f) => { f(); setInterval(() => document.hidden || f(), sec * 1000) }
 const load = document.querySelector('[data-load]')
 if (load) every(5, async () => {
   const res = await fetch(load.dataset.load).catch(() => {})
   if (!res?.ok) return
-  const { memory, cpu } = await res.json()
-  const n = (v, unit) => v.toLocaleString(lang, { style: 'unit', unit, maximumFractionDigits: 1 })
-  load.querySelector('[data-memory]').textContent = n(memory / 2 ** 20, 'megabyte')
-  load.querySelector('[data-cpu]').textContent = n(cpu, 'percent')
+  const now = await res.json()
+  const text = { memory: v => count(v / 2 ** 20, 'megabyte'), cpu: v => count(v, 'percent') }
+  for (const k in text) load.querySelector(`[data-${k}]`)?.replaceChildren(text[k](now[k]))
+  for (const p of now.parts ?? []) load.querySelector(`[data-part="${p.id}"]`)?.replaceChildren(`${text.memory(p.memory)} · ${text.cpu(p.cpu)}`)
 })
 const tail = document.querySelector('[data-tail]')
 if (tail) {
@@ -119,8 +122,55 @@ if (tail) {
 if (document.querySelector('main .state.deploying')) setTimeout(() => location.reload(), 4000)
 
 // The usual file name follows the choice, unless someone wrote another one.
-const usual = { build: 'Dockerfile', compose: 'compose.yml', image: '' }
+const usual = { build: 'Dockerfile', compose: 'compose.yml', image: '', stack: '' }
 all('.choice input', i => i.addEventListener('change', () => {
   const src = i.form.elements.source
   if (Object.values(usual).includes(src.value)) src.value = usual[i.value]
 }))
+
+// Parts of a page that take long to know arrive after it.
+all('[data-fill]', async box => {
+  const res = await fetch(box.dataset.fill).catch(() => {})
+  if (res?.ok && !res.redirected) box.innerHTML = await res.text() // made by our own templates
+})
+
+// The value under the pointer, or under the arrow keys.
+all('[data-points]', chart => {
+  const { from, to, top, unit } = chart.dataset, points = JSON.parse(chart.dataset.points), plot = chart.querySelector('.plot')
+  const line = document.createElement('i'), tip = document.createElement('span')
+  line.className = 'at'
+  tip.className = 'tip'
+  let i = points.length - 1
+  const show = () => {
+    const [at, v] = points[i], x = Math.max(0, (at - from) / (to - from))
+    const value = unit === 'byte' ? count(v / 2 ** (top >= 2 ** 30 ? 30 : 20), top >= 2 ** 30 ? 'gigabyte' : 'megabyte') : count(v, unit)
+    tip.textContent = `${new Date(at * 1000).toLocaleString(lang, { dateStyle: 'short', timeStyle: 'short' })} · ${value}`
+    line.style.left = `${x * 100}%`
+    tip.style[x > .5 ? 'right' : 'left'] = `calc(${(x > .5 ? 1 - x : x) * 100}% + .5rem)`
+    tip.style[x > .5 ? 'left' : 'right'] = 'auto'
+    plot.append(line, tip)
+  }
+  const hide = () => { line.remove(); tip.remove() }
+  plot.tabIndex = 0
+  plot.addEventListener('pointermove', e => {
+    const box = plot.getBoundingClientRect(), at = +from + (e.clientX - box.left) / box.width * (to - from)
+    i = points.reduce((best, p, n) => Math.abs(p[0] - at) < Math.abs(points[best][0] - at) ? n : best, 0)
+    show()
+  })
+  plot.addEventListener('pointerleave', hide)
+  plot.addEventListener('blur', hide)
+  plot.addEventListener('focus', show)
+  plot.addEventListener('keydown', e => {
+    const by = { ArrowLeft: -1, ArrowRight: 1 }[e.key]
+    if (!by) return
+    e.preventDefault()
+    i = Math.min(points.length - 1, Math.max(0, i + by))
+    show()
+  })
+})
+
+// While Depozo replaces itself nothing answers; the new one sends this page on.
+if (document.querySelector('[data-update]')) setInterval(async () => {
+  const res = await fetch('/-/server/update').catch(() => {})
+  if (res?.ok && res.redirected) location.assign('/-/server#version')
+}, 2000)

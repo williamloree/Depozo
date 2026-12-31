@@ -32,6 +32,7 @@ func (s *Server) Serve(ctx context.Context) error {
 	}
 	s.CI.Start(ctx)
 	s.Deploys.Start(ctx)
+	go s.housekeeping(ctx)
 	errs := make(chan error, len(servers))
 	for _, h := range servers {
 		h.ReadHeaderTimeout, h.IdleTimeout = 10*time.Second, 2*time.Minute

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/williamloree/depozo/internal/store"
@@ -17,8 +18,8 @@ import (
 
 var folders = []string{"repos", "releases", "pages", "logs", "dumps"}
 
-// Write must run while pushes and uploads are paused.
-func Write(w io.Writer, db *store.DB, data string) error {
+// Write must run while pushes and uploads are paused. It leaves the folders named in skip out.
+func Write(w io.Writer, db *store.DB, data string, skip ...string) error {
 	snap := filepath.Join(data, "backup.db")
 	os.Remove(snap)
 	defer os.Remove(snap)
@@ -34,6 +35,9 @@ func Write(w io.Writer, db *store.DB, data string) error {
 		return err
 	}
 	for _, f := range folders {
+		if slices.Contains(skip, f) {
+			continue
+		}
 		err := filepath.WalkDir(filepath.Join(data, f), func(p string, d fs.DirEntry, err error) error {
 			if err != nil {
 				return err

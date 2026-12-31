@@ -39,7 +39,7 @@ type Deployer struct {
 	Docker  *Docker
 	Box     *auth.Box
 	LogDir  string
-	DumpDir string
+	SaveDir string
 	Label   string // separates two Depozo servers sharing one Docker
 	Git     func(repoID int64) gitx.Repo
 	Apps    *url.URL // address under which environments live; nil turns them off
@@ -47,6 +47,7 @@ type Deployer struct {
 	Port    string   // and its port
 	Token   string   // Traefik's key
 	Sites   func() []string
+	Notify  func(msg string, args ...any) // tells the owner that something is wrong
 
 	inside  bool // Depozo runs in a container
 	asked   atomic.Int64
@@ -55,15 +56,23 @@ type Deployer struct {
 	mu      sync.Mutex
 	current store.Deploy
 	cancel  context.CancelFunc
+	watch   watcher
 }
 
 func (d *Deployer) LogPath(id int64) string {
 	return filepath.Join(d.LogDir, fmt.Sprintf("deploy-%d.log", id))
 }
 
+// Title names an environment for people.
+func (d *Deployer) Title(e store.Env) string {
+	repo, _ := d.DB.RepoByID(e.RepoID)
+	return repo.Name + " / " + e.Name
+}
+
 // Start brings Traefik back and works until ctx ends.
 func (d *Deployer) Start(ctx context.Context) {
 	d.wake = make(chan struct{}, 1)
+	d.DB.Exec("UPDATE task_runs SET state = 'failed', ended_at = ? WHERE state = 'running'", store.Now())
 	if d.Apps == nil {
 		return
 	}
@@ -78,15 +87,12 @@ func (d *Deployer) Start(ctx context.Context) {
 			d.undo(ctx, x)
 			d.DB.Exec("UPDATE deploys SET state = 'failed', ended_at = ? WHERE id = ?", store.Now(), x.ID)
 		}
+		d.unpause(ctx, 0) // a restart in the middle of a backup
 		d.work.Unlock()
-		dumps := time.NewTicker(time.Hour)
-		defer dumps.Stop()
 		for {
 			select {
 			case <-ctx.Done():
 				return
-			case <-dumps.C:
-				d.nightly(ctx)
 			case <-d.wake:
 			}
 			for ctx.Err() == nil {
@@ -162,8 +168,11 @@ func (d *Deployer) execute(parent context.Context, x store.Deploy) {
 	}
 	if ctx.Err() == context.DeadlineExceeded {
 		err = fmt.Errorf("stopped after %v", maxTime)
-	} else if ctx.Err() != nil {
+	}
+	if ctx.Err() == context.Canceled {
 		err = errors.New("cancelled")
+	} else if e, err := store.ScanEnv(d.DB.QueryRow(store.EnvQuery+"WHERE e.id = ?", x.EnvID)); err == nil {
+		d.Notify("The deployment of %s failed: %s", d.Title(e), x.Title)
 	}
 	if f != nil {
 		fmt.Fprintf(f, "\n✗ %v\n", err)
@@ -228,12 +237,55 @@ func (d *Deployer) image(env int64, service string) string {
 
 var logConfig = map[string]any{"Type": "json-file", "Config": map[string]string{"max-size": "10m", "max-file": "3"}}
 
-// Vars opens the variables of an environment.
-func (d *Deployer) Vars(e store.Env) (string, error) {
-	if len(e.Vars) == 0 {
+// Open reads encrypted variables, which may be absent.
+func (d *Deployer) Open(sealed []byte) (string, error) {
+	if len(sealed) == 0 {
 		return "", nil
 	}
-	return d.Box.Open(e.Vars)
+	return d.Box.Open(sealed)
+}
+
+// settings is what an environment runs with: its variables over those of the project, and its databases.
+type settings struct {
+	vars   map[string]string
+	hide   []string // values that logs must not show
+	stores []database
+}
+
+func (d *Deployer) settings(e store.Env) (settings, error) {
+	c := settings{vars: map[string]string{}}
+	var shared []byte
+	if e.Pull == 0 { // a preview runs code that nobody has accepted yet
+		if err := d.DB.QueryRow("SELECT vars FROM repos WHERE id = ?", e.RepoID).Scan(&shared); err != nil {
+			return c, err
+		}
+	}
+	for _, sealed := range [][]byte{shared, e.Vars} {
+		src, err := d.Open(sealed)
+		if err != nil {
+			return c, err
+		}
+		vars, err := ParseVars(src)
+		if err != nil {
+			return c, err
+		}
+		for k, v := range vars {
+			if c.vars[k] = strings.ReplaceAll(v, "{url}", d.Address(e)); c.vars[k] == v {
+				c.hide = append(c.hide, v)
+			}
+		}
+	}
+	var err error
+	if c.stores, err = d.databases(e.ID); err != nil {
+		return c, err
+	}
+	for _, b := range c.stores {
+		if _, ok := c.vars[b.variable()]; !ok {
+			c.vars[b.variable()] = b.url()
+		}
+		c.hide = append(c.hide, b.password)
+	}
+	return c, nil
 }
 
 func (d *Deployer) deploy(ctx context.Context, x store.Deploy, out io.Writer) error {
@@ -248,26 +300,12 @@ func (d *Deployer) deploy(ctx context.Context, x store.Deploy, out io.Writer) er
 	if !repo.CI {
 		return errors.New("programs are off for this repository")
 	}
-	src, err := d.Vars(e)
+	conf, err := d.settings(e)
 	if err != nil {
 		return err
 	}
-	vars, err := ParseVars(src)
-	if err != nil {
-		return err
-	}
-	own := slices.Collect(maps.Values(vars))
-	dbs, err := d.databases(e.ID)
-	if err != nil {
-		return err
-	}
-	for _, b := range dbs {
-		if _, ok := vars[b.variable()]; !ok {
-			vars[b.variable()] = b.url()
-		}
-		own = append(own, b.password)
-	}
-	log := newMask(out, own, maxLog)
+	vars, dbs := conf.vars, conf.stores
+	log := newMask(out, conf.hide, maxLog)
 	defer log.Flush()
 	say := func(format string, args ...any) { fmt.Fprintf(log, "▶ "+format+"\n", args...) }
 
@@ -452,6 +490,15 @@ func (d *Deployer) deploy(ctx context.Context, x store.Deploy, out io.Writer) er
 // plan lists the containers a version needs, in starting order.
 func (d *Deployer) plan(ctx context.Context, e store.Env, x store.Deploy, vars map[string]string) ([]service, error) {
 	git := d.Git(e.RepoID)
+	if e.Kind == "stack" {
+		list, err := parseCompose(e.Compose, vars)
+		for _, s := range list {
+			if s.Build != nil {
+				return nil, fmt.Errorf("service %s: build needs a repository, give an image", s.Name)
+			}
+		}
+		return list, err
+	}
 	if e.Kind == "compose" {
 		src, _, err := git.Blob(ctx, x.SHA, e.Source, 1<<20)
 		if err != nil {
@@ -483,7 +530,7 @@ func (d *Deployer) plan(ctx context.Context, e store.Env, x store.Deploy, vars m
 
 // visitors names the service that receives them.
 func visitors(list []service, e store.Env) (string, error) {
-	if e.Kind != "compose" {
+	if e.Kind != "compose" && e.Kind != "stack" {
 		return "app", nil
 	}
 	pick := ""
@@ -815,6 +862,31 @@ func (d *Deployer) Restart(ctx context.Context, e store.Env) error {
 	return err
 }
 
+// RestartOne restarts a single container of an environment.
+func (d *Deployer) RestartOne(ctx context.Context, e store.Env, id string) error {
+	if err := d.lock(ctx, 5*time.Second); err != nil {
+		return err
+	}
+	defer d.work.Unlock()
+	cs, err := d.containers(ctx, e.ID)
+	if err != nil {
+		return err
+	}
+	if !slices.ContainsFunc(cs, func(c found) bool { return c.ID == id }) {
+		return os.ErrNotExist
+	}
+	return d.Docker.call(ctx, "POST", "/containers/"+id+"/restart?t=10", nil, nil)
+}
+
+// KnowsAddress reports whether a variable holds the address of the environment.
+func (d *Deployer) KnowsAddress(e store.Env) bool {
+	var shared []byte
+	d.DB.QueryRow("SELECT vars FROM repos WHERE id = ?", e.RepoID).Scan(&shared)
+	a, _ := d.Open(shared)
+	b, _ := d.Open(e.Vars)
+	return strings.Contains(a+b, "{url}")
+}
+
 // Delete removes an environment with its data.
 func (d *Deployer) Delete(ctx context.Context, e store.Env, wait time.Duration) error {
 	ctx, stop := context.WithTimeout(context.WithoutCancel(ctx), wait+5*time.Minute)
@@ -860,21 +932,22 @@ func (d *Deployer) Delete(ctx context.Context, e store.Env, wait time.Duration) 
 		}
 		d.removeImages(ctx, e.ID, nil)
 	}
-	logs, _ := store.List(d.DB, func(r store.Scanner) (n int64, err error) { return n, r.Scan(&n) }, "SELECT id FROM deploys WHERE env_id = ?", e.ID)
+	logs, _ := store.List(d.DB, func(r store.Scanner) (p string, err error) { return p, r.Scan(&p) },
+		"SELECT 'deploy-' || id FROM deploys WHERE env_id = ? UNION ALL SELECT 'task-' || r.id FROM task_runs r JOIN tasks t ON t.id = r.task_id WHERE t.env_id = ?", e.ID, e.ID)
 	if _, err := d.DB.Exec("DELETE FROM envs WHERE id = ?", e.ID); err != nil {
 		return err
 	}
 	for _, n := range logs {
-		os.Remove(d.LogPath(n))
+		os.Remove(filepath.Join(d.LogDir, n+".log"))
 	}
-	return os.RemoveAll(d.dumps(e.ID))
+	return os.RemoveAll(d.saves(e.ID))
 }
 
 // Part is a container as shown on the page of an environment.
 type Part struct {
 	Service, State, Status string
 	Database               bool
-	id                     string
+	ID                     string
 }
 
 // Status groups the containers of every environment.
@@ -898,6 +971,28 @@ type Load struct {
 	Memory int64   `json:"memory"`
 	Limit  int64   `json:"limit"`
 	CPU    float64 `json:"cpu"` // 100 is one full processor
+	Parts  []Load  `json:"parts,omitempty"`
+	ID     string  `json:"id,omitempty"` // of a part
+}
+
+// used reads the counters of one container.
+type used struct {
+	Memory struct {
+		Usage, Limit int64
+		Stats        struct {
+			File int64 `json:"inactive_file"`
+		}
+	} `json:"memory_stats"`
+	CPU cpu `json:"cpu_stats"`
+	Pre cpu `json:"precpu_stats"`
+}
+
+type cpu struct {
+	Usage struct {
+		Total uint64 `json:"total_usage"`
+	} `json:"cpu_usage"`
+	System uint64 `json:"system_cpu_usage"`
+	Online int    `json:"online_cpus"`
 }
 
 func (d *Deployer) Load(ctx context.Context, env int64) (Load, error) {
@@ -915,33 +1010,20 @@ func (d *Deployer) Load(ctx context.Context, env int64) (Load, error) {
 			continue
 		}
 		wg.Go(func() {
-			type cpu struct {
-				Usage struct {
-					Total uint64 `json:"total_usage"`
-				} `json:"cpu_usage"`
-				System uint64 `json:"system_cpu_usage"`
-				Online int    `json:"online_cpus"`
-			}
-			var s struct {
-				Memory struct {
-					Usage, Limit int64
-					Stats        struct {
-						File int64 `json:"inactive_file"`
-					}
-				} `json:"memory_stats"`
-				CPU cpu `json:"cpu_stats"`
-				Pre cpu `json:"precpu_stats"`
-			}
-			if d.Docker.call(ctx, "GET", "/containers/"+p.id+"/stats?stream=0", nil, &s) != nil {
+			var s used
+			if d.Docker.call(ctx, "GET", "/containers/"+p.ID+"/stats?stream=0", nil, &s) != nil {
 				return
 			}
 			mu.Lock()
 			defer mu.Unlock()
-			sum.Memory += s.Memory.Usage - s.Memory.Stats.File
-			sum.Limit += s.Memory.Limit
+			one := Load{Memory: s.Memory.Usage - s.Memory.Stats.File, Limit: s.Memory.Limit, ID: p.ID}
 			if total := float64(s.CPU.System) - float64(s.Pre.System); total > 0 {
-				sum.CPU += (float64(s.CPU.Usage.Total) - float64(s.Pre.Usage.Total)) / total * float64(s.CPU.Online) * 100
+				one.CPU = (float64(s.CPU.Usage.Total) - float64(s.Pre.Usage.Total)) / total * float64(s.CPU.Online) * 100
 			}
+			sum.Memory += one.Memory
+			sum.Limit += one.Limit
+			sum.CPU += one.CPU
+			sum.Parts = append(sum.Parts, one)
 		})
 	}
 	wg.Wait()
@@ -954,18 +1036,9 @@ func (d *Deployer) Logs(ctx context.Context, e store.Env, service string) (strin
 	if err != nil {
 		return "", err
 	}
-	src, err := d.Vars(e)
+	conf, err := d.settings(e)
 	if err != nil {
 		return "", err
-	}
-	vars, _ := ParseVars(src)
-	hide := slices.Collect(maps.Values(vars))
-	dbs, err := d.databases(e.ID)
-	if err != nil {
-		return "", err
-	}
-	for _, b := range dbs {
-		hide = append(hide, b.password)
 	}
 	var out bytes.Buffer
 	n := 0
@@ -976,8 +1049,8 @@ func (d *Deployer) Logs(ctx context.Context, e store.Env, service string) (strin
 		if n++; n > 1 {
 			fmt.Fprintf(&out, "\n── %d ──\n", n)
 		}
-		w := newMask(&out, hide, maxLog)
-		d.tail(ctx, p.id, 300, w)
+		w := newMask(&out, conf.hide, maxLog)
+		d.tail(ctx, p.ID, 300, w)
 		w.Flush()
 	}
 	return out.String(), nil

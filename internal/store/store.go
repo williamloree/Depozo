@@ -79,6 +79,33 @@ CREATE UNIQUE INDEX one_live ON deploys(env_id) WHERE live = 1;
 CREATE TABLE databases (
   env_id INTEGER NOT NULL REFERENCES envs(id) ON DELETE CASCADE, kind TEXT NOT NULL, password BLOB NOT NULL,
   PRIMARY KEY (env_id, kind)) WITHOUT ROWID;
+`, `
+ALTER TABLE repos ADD COLUMN code INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE repos ADD COLUMN vars BLOB;
+ALTER TABLE envs ADD COLUMN compose TEXT NOT NULL DEFAULT '';
+ALTER TABLE envs ADD COLUMN save_hour INTEGER NOT NULL DEFAULT 3;
+ALTER TABLE envs ADD COLUMN save_keep INTEGER NOT NULL DEFAULT 7;
+ALTER TABLE envs ADD COLUMN saved_at INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE envs ADD COLUMN save_error TEXT NOT NULL DEFAULT '';
+UPDATE envs SET save_hour = -1 WHERE pull <> 0;
+CREATE TABLE domains (
+  id INTEGER PRIMARY KEY, env_id INTEGER NOT NULL REFERENCES envs(id) ON DELETE CASCADE, host TEXT NOT NULL UNIQUE,
+  main INTEGER NOT NULL DEFAULT 0, redirect INTEGER NOT NULL DEFAULT 0);
+CREATE UNIQUE INDEX one_main ON domains(env_id) WHERE main = 1;
+INSERT INTO domains(env_id, host, main) SELECT id, domain, 1 FROM envs WHERE domain <> '';
+DROP INDEX envs_domain;
+ALTER TABLE envs DROP COLUMN domain;
+CREATE TABLE tasks (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, env_id INTEGER NOT NULL REFERENCES envs(id) ON DELETE CASCADE, name TEXT NOT NULL,
+  service TEXT NOT NULL, command TEXT NOT NULL, cron TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, next_at INTEGER NOT NULL);
+CREATE TABLE task_runs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  state TEXT NOT NULL DEFAULT 'running', started_at INTEGER NOT NULL, ended_at INTEGER);
+CREATE INDEX task_runs_task ON task_runs(task_id);
+CREATE TABLE samples (
+  env_id INTEGER NOT NULL, at INTEGER NOT NULL, cpu REAL NOT NULL, memory INTEGER NOT NULL, disk INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (env_id, at)) WITHOUT ROWID;
+CREATE TABLE settings (key TEXT PRIMARY KEY, value BLOB NOT NULL) WITHOUT ROWID;
 `}
 
 type DB struct{ *sql.DB }
@@ -175,13 +202,14 @@ type Repo struct {
 	Webhook         []byte `json:"-"`
 	PushedAt        int64  `json:"pushed_at"`
 	Previews        bool   `json:"previews"`
+	Code            bool   `json:"has_repository"` // false: a project that only runs other people's programs
 }
 
-const RepoCols = "r.id, r.name, r.description, r.branch, r.protected, r.require_approval, r.ci_enabled, r.releases_public, r.pages_enabled, r.pages_host, r.webhook, COALESCE(r.pushed_at, 0), r.previews"
+const RepoCols = "r.id, r.name, r.description, r.branch, r.protected, r.require_approval, r.ci_enabled, r.releases_public, r.pages_enabled, r.pages_host, r.webhook, COALESCE(r.pushed_at, 0), r.previews, r.code"
 
 func ScanRepo(s Scanner) (Repo, error) {
 	var r Repo
-	return r, s.Scan(&r.ID, &r.Name, &r.Description, &r.Branch, &r.Protected, &r.RequireApproval, &r.CI, &r.ReleasesPublic, &r.Pages, &r.PagesHost, &r.Webhook, &r.PushedAt, &r.Previews)
+	return r, s.Scan(&r.ID, &r.Name, &r.Description, &r.Branch, &r.Protected, &r.RequireApproval, &r.CI, &r.ReleasesPublic, &r.Pages, &r.PagesHost, &r.Webhook, &r.PushedAt, &r.Previews, &r.Code)
 }
 
 func (db *DB) Repo(name string) (Repo, error) {
@@ -311,30 +339,38 @@ func IsUnique(err error) bool {
 	return err != nil && strings.Contains(err.Error(), "UNIQUE constraint failed")
 }
 
-// Env is a running copy of a repository: production, development, or the preview of a pull request.
+// Env is a running copy of a project: production, development, or the preview of a pull request.
 type Env struct {
 	ID, RepoID int64
 	Name       string
 	Pull       int64  // a preview belongs to this pull request
-	Kind       string // build, compose or image
-	Branch     string // empty for an image
+	Kind       string // build or compose from the repository, image or stack without it
+	Branch     string // empty without the repository
 	Source     string // Dockerfile, compose file or image name
 	Service    string // compose service that receives visitors
 	Port       int    // 0 asks the image
 	Host       string // first part of the address
-	Domain     string // extra full address
+	Domain     string // the main one of the domains table, or empty
 	Replicas   int
 	Memory     int    // MB per container
 	Folders    string // kept between versions, one per line
 	Vars       []byte
 	Stopped    bool
+	Compose    string // the file itself, for a stack
+	SaveHour   int    // -1 is never
+	SaveKeep   int
+	SavedAt    int64 // last try
+	SaveError  string
 }
 
-const EnvQuery = "SELECT e.id, e.repo_id, e.name, e.pull, e.kind, e.branch, e.source, e.service, e.port, e.host, e.domain, e.replicas, e.memory, e.folders, e.vars, e.stopped FROM envs e "
+// FromCode reports whether a push can change this environment.
+func (e Env) FromCode() bool { return e.Kind == "build" || e.Kind == "compose" }
+
+const EnvQuery = "SELECT e.id, e.repo_id, e.name, e.pull, e.kind, e.branch, e.source, e.service, e.port, e.host, COALESCE((SELECT host FROM domains WHERE env_id = e.id AND main = 1), ''), e.replicas, e.memory, e.folders, e.vars, e.stopped, e.compose, e.save_hour, e.save_keep, e.saved_at, e.save_error FROM envs e "
 
 func ScanEnv(s Scanner) (Env, error) {
 	var e Env
-	return e, s.Scan(&e.ID, &e.RepoID, &e.Name, &e.Pull, &e.Kind, &e.Branch, &e.Source, &e.Service, &e.Port, &e.Host, &e.Domain, &e.Replicas, &e.Memory, &e.Folders, &e.Vars, &e.Stopped)
+	return e, s.Scan(&e.ID, &e.RepoID, &e.Name, &e.Pull, &e.Kind, &e.Branch, &e.Source, &e.Service, &e.Port, &e.Host, &e.Domain, &e.Replicas, &e.Memory, &e.Folders, &e.Vars, &e.Stopped, &e.Compose, &e.SaveHour, &e.SaveKeep, &e.SavedAt, &e.SaveError)
 }
 
 // Envs lists production first, previews last.
@@ -367,4 +403,51 @@ const DeployQuery = "SELECT d.id, d.env_id, d.sha, d.title, d.author, d.origin, 
 func ScanDeploy(s Scanner) (Deploy, error) {
 	var d Deploy
 	return d, s.Scan(&d.ID, &d.EnvID, &d.SHA, &d.Title, &d.Author, &d.Origin, &d.Images, &d.Service, &d.Port, &d.Replicas, &d.State, &d.Live, &d.CreatedAt, &d.StartedAt, &d.EndedAt)
+}
+
+// Domain is an address chosen by the owner of an environment.
+type Domain struct {
+	ID       int64
+	EnvID    int64
+	Host     string
+	Main     bool
+	Redirect bool // sends visitors to the main address
+}
+
+func (db *DB) Domains(where string, args ...any) ([]Domain, error) {
+	return List(db, func(s Scanner) (Domain, error) {
+		var d Domain
+		return d, s.Scan(&d.ID, &d.EnvID, &d.Host, &d.Main, &d.Redirect)
+	}, "SELECT id, env_id, host, main, redirect FROM domains "+where, args...)
+}
+
+// Task is a command that runs in a container at chosen times.
+type Task struct {
+	ID, EnvID int64
+	Name      string
+	Service   string // empty is the one visitors reach
+	Command   string
+	Cron      string
+	Enabled   bool
+	NextAt    int64
+}
+
+const TaskQuery = "SELECT t.id, t.env_id, t.name, t.service, t.command, t.cron, t.enabled, t.next_at FROM tasks t "
+
+func ScanTask(s Scanner) (Task, error) {
+	var t Task
+	return t, s.Scan(&t.ID, &t.EnvID, &t.Name, &t.Service, &t.Command, &t.Cron, &t.Enabled, &t.NextAt)
+}
+
+type TaskRun struct {
+	ID, TaskID         int64
+	State              string // running, passed or failed
+	StartedAt, EndedAt int64
+}
+
+const TaskRunQuery = "SELECT id, task_id, state, started_at, COALESCE(ended_at, 0) FROM task_runs "
+
+func ScanTaskRun(s Scanner) (TaskRun, error) {
+	var r TaskRun
+	return r, s.Scan(&r.ID, &r.TaskID, &r.State, &r.StartedAt, &r.EndedAt)
 }

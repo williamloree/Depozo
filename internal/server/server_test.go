@@ -196,6 +196,12 @@ func TestAccess(t *testing.T) {
 	if _, err := s.DB.Exec("INSERT INTO deploys(env_id, sha, title, author, state, live, created_at) VALUES (1, 'abc', 'hello', 'boss', 'passed', 1, 0)"); err != nil {
 		t.Fatal(err)
 	}
+	for _, q := range []string{"INSERT INTO tasks(env_id, name, service, command, cron, next_at) VALUES (1, 'hello', '', 'true', '* * * * *', 0)", "INSERT INTO task_runs(task_id, state, started_at) VALUES (1, 'passed', 0)",
+		"INSERT INTO domains(env_id, host, main) VALUES (1, 'hello.example.com', 1)"} {
+		if _, err := s.DB.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
 	param := regexp.MustCompile(`\{([a-z]+)(\.\.\.)?\}`)
 	values := map[string]string{"repo": "secret", "path": "main", "sha": "main", "n": "2", "id": "1", "tag": "v1", "file": "x", "key": "k", "env": "prod"}
 	checked := 0
@@ -586,9 +592,11 @@ func TestBackup(t *testing.T) {
 
 func TestFrenchIsComplete(t *testing.T) {
 	t.Parallel()
-	patterns := map[string]*regexp.Regexp{".html": regexp.MustCompile(`\bt "([^"]+)"`), ".go": regexp.MustCompile(`(?:fail\(\d+, |Msg: |Blocks, |title = |s\.ok\(c, "\w+\.html", )"([^"]+)"`)}
+	patterns := map[string]*regexp.Regexp{".html": regexp.MustCompile(`\bt "([^"]+)"`), ".go": regexp.MustCompile(`(?:fail\(\d+, |Msg: |Blocks, |title = |s\.ok\(c, "\w+\.html", |\.tab\(c, e, "\w+", |tr\(\S+, |[nN]otify\(|pick\(|warn = )"([^"]+)"`)}
 	files, _ := filepath.Glob("web/*.html")
 	more, _ := filepath.Glob("*.go")
+	engine, _ := filepath.Glob("../ci/*.go")
+	more = append(more, engine...)
 	n := 0
 	for _, f := range append(files, more...) {
 		b, _ := os.ReadFile(f)

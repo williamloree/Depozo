@@ -31,8 +31,9 @@ func (s *Server) webRoutes() []route {
 		{"GET /members", owner, false, func(c *Ctx) error { return s.membersPage(c, "") }},
 		{"POST /members/invite", owner, false, s.invite},
 		{"POST /members/{id}/remove", owner, false, s.removeMember},
-		{"GET /new", member, false, func(c *Ctx) error { return s.ok(c, "new.html", "New repository", nil) }},
+		{"GET /new", member, false, s.newPage},
 		{"POST /new", member, false, s.newRepo},
+		{"POST /new/app", owner, false, s.newApp},
 		{"POST /import", member, false, s.importRepo},
 	}
 }

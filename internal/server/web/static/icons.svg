@@ -30,4 +30,5 @@
 <symbol id="back" viewBox="0 0 16 16"><path d="M9.8 3.5 5.3 8l4.5 4.5"/></symbol>
 <symbol id="stop" viewBox="0 0 16 16"><path d="M4.5 4.5h7v7h-7z"/></symbol>
 <symbol id="data" viewBox="0 0 16 16"><ellipse cx="8" cy="3.8" rx="5.5" ry="2"/><path d="M2.5 3.8v8.4c0 1.1 2.5 2 5.5 2s5.5-.9 5.5-2V3.8M2.5 8c0 1.1 2.5 2 5.5 2s5.5-.9 5.5-2"/></symbol>
+<symbol id="server" viewBox="0 0 16 16"><path d="M2 2.5h12v4.5H2zM2 9h12v4.5H2zM4.5 4.75h.01M4.5 11.25h.01M7 4.75h4.5M7 11.25h4.5"/></symbol>
 </svg>

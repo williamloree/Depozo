@@ -2,15 +2,10 @@ package server
 
 import (
 	"encoding/json"
-	"io"
 	"net/http"
-	"os"
-	"strconv"
-	"time"
 	"unicode/utf8"
 
 	"github.com/williamloree/depozo/internal/auth"
-	"github.com/williamloree/depozo/internal/backup"
 )
 
 func (s *Server) apiRoutes() []route {
@@ -22,7 +17,7 @@ func (s *Server) apiRoutes() []route {
 		{"GET /api/v1/repos", member, false, func(c *Ctx) error { return answer(c)(s.repos(c.U)) }},
 		{"POST /api/v1/repos", member, false, s.apiNewRepo},
 		{"POST /api/v1/import", member, false, s.apiImport},
-		{"GET /api/v1/backup", owner, false, s.apiBackup},
+		{"GET /api/v1/backup", owner, false, s.fullBackup},
 		{"GET " + r, read, false, func(c *Ctx) error { return c.JSON(c.Repo) }},
 		{"GET " + r + "/file", read, false, s.apiFile},
 		{"GET " + r + "/issues", read, false, func(c *Ctx) error { return answer(c)(s.DB.Items(c.Repo.ID, "issue", c.Form("state") != "closed")) }},
@@ -105,39 +100,6 @@ func (s *Server) apiImport(c *Ctx) error {
 		return err
 	}
 	return answer(c)(s.importInto(c.Context(), c.U, in.Name, in.Address, in.Token))
-}
-
-// apiBackup prepares the whole file before sending it, so that a slow download never blocks pushes.
-func (s *Server) apiBackup(c *Ctx) error {
-	for i := 0; !s.gate.TryLock(); i++ {
-		if i > 300 {
-			return fail(503, "A push or an upload is still running, try again later")
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-	f, err := os.CreateTemp(s.Data, "backup-*.tmp")
-	if err == nil {
-		err = backup.Write(f, s.DB, s.Data)
-	}
-	s.gate.Unlock()
-	if f != nil {
-		defer os.Remove(f.Name())
-		defer f.Close()
-	}
-	if err != nil {
-		return err
-	}
-	n, err := f.Seek(0, io.SeekCurrent)
-	if err != nil {
-		return err
-	}
-	if _, err := f.Seek(0, io.SeekStart); err != nil {
-		return err
-	}
-	c.W.Header().Set("Content-Type", "application/gzip")
-	c.W.Header().Set("Content-Length", strconv.FormatInt(n, 10))
-	io.Copy(c.W, f)
-	return nil
 }
 
 func (s *Server) apiFile(c *Ctx) error {

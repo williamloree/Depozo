@@ -13,18 +13,21 @@
 <a class="skip" href="#main">{{t "Skip to content"}}</a>
 {{$r := .C.Repo.Name}}{{$tab := .Tab}}<header class="rail"><div class="row"><a class="brand" href="/"><i></i><span>Depozo</span></a>
 {{if .C.U}}<details class="menu end push"><summary class="btn quiet" aria-label="{{t "New"}}">{{icon "plus"}}</summary><div class="drop">
-{{if .C.Lv}}<a href="/{{$r}}/issues/new">{{icon "issue"}}{{t "New issue"}}</a>{{if .C.CanWrite}}<a href="/{{$r}}/pulls/new">{{icon "pull"}}{{t "New pull request"}}</a>{{end}}{{if .C.CanAdmin}}<a href="/{{$r}}/env/new">{{icon "box"}}{{t "New environment"}}</a>{{end}}<hr>{{end}}
-<a href="/new">{{icon "repo"}}{{t "New repository"}}</a><a href="/new#import">{{icon "download"}}{{t "Import a repository"}}</a></div></details>{{end}}</div>
-{{if .C.Lv}}{{$n := .S.Count .C.Repo.ID}}<nav class="go" aria-label="{{t "Repository"}}"><a class="up" href="/">{{icon "back"}}{{t "Repositories"}}</a><p class="here cut">{{$r}}</p>
-<a href="/{{$r}}"{{if eq $tab "overview"}} aria-current="page"{{end}}>{{icon "board"}}{{t "Overview"}}</a>
-<a href="/{{$r}}/tree/{{path .C.Repo.Branch}}"{{if eq $tab "code"}} aria-current="page"{{end}}>{{icon "code"}}{{t "Code"}}</a>
+{{if .C.Lv}}<a href="/{{$r}}/issues/new">{{icon "issue"}}{{t "New issue"}}</a>{{if and .C.CanWrite .C.Repo.Code}}<a href="/{{$r}}/pulls/new">{{icon "pull"}}{{t "New pull request"}}</a>{{end}}{{if .C.CanAdmin}}<a href="/{{$r}}/env/new">{{icon "box"}}{{t "New environment"}}</a>{{end}}<hr>{{end}}
+<a href="/new">{{icon "board"}}{{t "New project"}}</a></div></details>{{end}}</div>
+{{if .C.Lv}}{{$n := .S.Count .C.Repo.ID}}<nav class="go" aria-label="{{t "Project"}}"><a class="up" href="/">{{icon "back"}}{{t "Projects"}}</a><p class="here cut">{{$r}}</p>
+<p class="part">{{t "Online"}}</p><a href="/{{$r}}"{{if eq $tab "overview"}} aria-current="page"{{end}}>{{icon "board"}}{{t "Overview"}}</a>
+{{range .S.Envs .C.Repo.ID}}<a href="/{{$r}}/env/{{.Name}}"{{if eq $tab (printf "env:%s" .Name)}} aria-current="page"{{end}}><i class="lamp {{.State}}"></i><span class="cut">{{.Name}}</span><small>{{t .State}}</small></a>{{end}}
+{{if .C.CanAdmin}}<a href="/{{$r}}/env/new"{{if eq $tab "new-env"}} aria-current="page"{{end}}>{{icon "plus"}}{{t "New environment"}}</a>{{end}}
+{{if .C.Repo.Code}}<p class="part">{{t "Code"}}</p><a href="/{{$r}}/tree/{{path .C.Repo.Branch}}"{{if eq $tab "code"}} aria-current="page"{{end}}>{{icon "code"}}{{t "Files"}}</a>{{else}}<p class="part">{{t "Project"}}</p>{{end}}
 <a href="/{{$r}}/issues"{{if eq $tab "issue"}} aria-current="page"{{end}}>{{icon "issue"}}{{t "Issues"}}{{with $n.Issues}}<b class="n">{{.}}</b>{{end}}</a>
-<a href="/{{$r}}/pulls"{{if eq $tab "pull"}} aria-current="page"{{end}}>{{icon "pull"}}{{t "Pull requests"}}{{with $n.Pulls}}<b class="n">{{.}}</b>{{end}}</a>
+{{if .C.Repo.Code}}<a href="/{{$r}}/pulls"{{if eq $tab "pull"}} aria-current="page"{{end}}>{{icon "pull"}}{{t "Pull requests"}}{{with $n.Pulls}}<b class="n">{{.}}</b>{{end}}</a>
 {{if .C.Repo.CI}}<a href="/{{$r}}/ci"{{if eq $tab "ci"}} aria-current="page"{{end}}>{{icon "ci"}}CI</a>{{end}}
-<a href="/{{$r}}/releases"{{if eq $tab "releases"}} aria-current="page"{{end}}>{{icon "tag"}}{{t "Releases"}}</a>
-{{if .C.CanAdmin}}<a href="/{{$r}}/settings"{{if eq $tab "settings"}} aria-current="page"{{end}}>{{icon "settings"}}{{t "Settings"}}</a>{{end}}
-{{with .S.Envs .C.Repo.ID}}<p class="part">{{t "Environments"}}</p>{{range .}}<a href="/{{$r}}/env/{{.Name}}"{{if eq $tab (printf "env:%s" .Name)}} aria-current="page"{{end}}><i class="lamp {{.State}}"></i><span class="cut">{{.Name}}</span><small>{{t .State}}</small></a>{{end}}{{end}}</nav>
-{{else if .C.U}}<nav class="go" aria-label="Depozo"><a href="/"{{if eq .Title "Repositories"}} aria-current="page"{{end}}>{{icon "repo"}}{{t "Repositories"}}</a>{{if .C.U.IsOwner}}<a href="/members"{{if eq .Title "Members"}} aria-current="page"{{end}}>{{icon "people"}}{{t "Members"}}</a>{{end}}<a href="/account"{{if eq .Title "Account"}} aria-current="page"{{end}}>{{icon "key"}}{{t "Account and keys"}}</a></nav>{{end}}
+<a href="/{{$r}}/releases"{{if eq $tab "releases"}} aria-current="page"{{end}}>{{icon "tag"}}{{t "Releases"}}</a>{{end}}
+{{if .C.CanAdmin}}<a href="/{{$r}}/settings"{{if eq $tab "settings"}} aria-current="page"{{end}}>{{icon "settings"}}{{t "Settings"}}</a>{{end}}</nav>
+{{else if .C.U}}<nav class="go" aria-label="Depozo"><a href="/"{{if eq .Title "Projects"}} aria-current="page"{{end}}>{{icon "board"}}{{t "Projects"}}</a>{{if .C.U.IsOwner}}<a href="/-/server"{{if eq $tab "server"}} aria-current="page"{{end}}>{{icon "server"}}{{t "Server"}}</a><a href="/-/backups"{{if eq $tab "backups"}} aria-current="page"{{end}}>{{icon "data"}}{{t "Backups"}}</a><a href="/members"{{if eq .Title "Members"}} aria-current="page"{{end}}>{{icon "people"}}{{t "Members"}}</a>{{end}}<a href="/account"{{if eq .Title "Account"}} aria-current="page"{{end}}>{{icon "key"}}{{t "Account and keys"}}</a></nav>{{end}}
+{{if .C.U}}<nav class="help" aria-label="{{t "Help"}}">{{if .C.U.IsOwner}}{{with .S.News}}<a class="fresh" href="/-/server#version">{{icon "download"}}{{t "New version %s" .Tag}}</a>{{end}}{{end}}
+<a href="{{.S.Help lang .Doc}}" target="_blank" rel="noreferrer">{{icon "book"}}{{t "Documentation"}}</a><a href="{{.S.Support lang}}" target="_blank" rel="noreferrer">{{icon "comment"}}{{t "Support"}}</a><small>Depozo {{.S.Version}}</small></nav>{{end}}
 {{if .C.U}}<details class="menu me"><summary class="who" aria-label="{{t "Account"}} {{.C.U.Name}}">{{avatar .C.U.Name}}<span class="cut">{{.C.U.Name}}</span>{{icon "down"}}</summary><div class="drop">
 <a href="/account">{{icon "key"}}{{t "Account and keys"}}</a>{{if .C.U.IsOwner}}<a href="/members">{{icon "people"}}{{t "Members"}}</a>{{end}}<hr>
 <form method="post" action="/logout"><button>{{t "Sign out"}}</button></form></div></details>{{end}}</header>
@@ -45,4 +48,13 @@
 
 {{define "write"}}<div class="write" data-preview><div class="switch" hidden><button type="button" aria-pressed="true">{{t "Write"}}</button><button type="button" aria-pressed="false">{{t "Preview"}}</button></div><textarea id="{{.ID}}" name="{{.Name}}"{{if .Required}} required{{end}}{{if .Focus}} autofocus{{end}}>{{.Text}}</textarea><div class="md" hidden></div><small>{{t "Markdown works here. Ctrl+Enter sends."}}</small></div>{{end}}
 
-{{define "error.html"}}{{template "head" .}}<main id="main" class="narrow blank"><p class="big">{{.Code}}</p><h1>{{.Message}}</h1><p><a class="btn quiet" href="/">{{t "Back to the repositories"}}</a></p></main>{{template "foot"}}{{end}}
+{{define "error.html"}}{{template "head" .}}<main id="main" class="narrow blank"><p class="big">{{.Code}}</p><h1>{{.Message}}</h1><p><a class="btn quiet" href="/">{{t "Back to the projects"}}</a></p></main>{{template "foot"}}{{end}}
+
+{{define "chart"}}<figure class="chart"{{if .Data}} data-points="{{.Data}}" data-from="{{.From}}" data-to="{{.To}}" data-top="{{.Scale}}" data-unit="{{.Unit}}"{{end}}><figcaption><b>{{.Title}}</b>{{if .Data}}<span>{{t "Now"}} <b>{{.Now}}</b></span><span>{{t "Highest"}} <b>{{.High}}</b></span>{{end}}</figcaption>
+{{if .Data}}<div class="plot"><small>{{.Top}}</small><svg viewBox="0 0 1000 100" preserveAspectRatio="none" role="img" aria-label="{{.Title}}: {{t "Now"}} {{.Now}}, {{t "Highest"}} {{.High}}"><path class="grid" d="M0 0H1000M0 50H1000M0 100H1000"/><path class="area" d="{{.Area}}"/><path class="curve" d="{{.Line}}"/></svg></div>
+<details><summary>{{t "Values"}}</summary><table class="values"><tbody>{{range .Rows}}<tr><td class="clock">{{time .At}}</td><td>{{.Value}}</td></tr>{{end}}</tbody></table></details>{{else}}<p class="soft">{{t "No measure yet: there is one per minute."}}</p>{{end}}</figure>{{end}}
+
+{{define "period"}}<nav class="row head" aria-label="{{t "Period"}}"><a class="btn quiet" href="?h=1"{{if eq . 1}} aria-current="true"{{end}}>{{t "1 hour"}}</a><a class="btn quiet" href="?h=24"{{if eq . 24}} aria-current="true"{{end}}>{{t "24 hours"}}</a><a class="btn quiet" href="?h=168"{{if eq . 168}} aria-current="true"{{end}}>{{t "7 days"}}</a></nav>{{end}}
+
+{{define "plan"}}<div><label for="hour">{{t "Every day at"}}<small>{{t "Time of the server: %s" .Clock}}</small></label><select id="hour" name="hour"><option value="-1"{{if eq .Hour -1}} selected{{end}}>{{t "never"}}</option>{{range .Hours}}<option value="{{.}}"{{if eq . $.Hour}} selected{{end}}>{{printf "%02d:00" .}}</option>{{end}}</select></div>
+<div><label for="keep">{{t "Copies to keep"}}<small>{{t "The oldest are deleted."}}</small></label><input id="keep" name="keep" type="number" min="1" max="365" value="{{.Keep}}" required></div>{{end}}

@@ -41,14 +41,18 @@ func (d *Deployer) port() string {
 func (d *Deployer) ProxyConfig() (any, error) {
 	type m = map[string]any
 	routers, services := m{}, m{}
+	middles := m{"again": m{"retry": m{"attempts": 3, "initialInterval": "100ms"}}}
+	// One router, so one certificate, per host: a wrong address must not break the others.
+	route := func(name, h, middle string) {
+		r := m{"rule": "Host(`" + h + "`)", "service": name, "entryPoints": []string{"web"}, "middlewares": []string{middle}} // every host was checked against a strict pattern
+		if d.secure() {
+			r["entryPoints"], r["tls"] = []string{"websecure"}, m{"certResolver": "le"}
+		}
+		routers[strings.ReplaceAll(h, ".", "-")+"-"+name] = r
+	}
 	add := func(name string, hosts, servers []string) {
-		// One router, so one certificate, per host: a wrong address must not break the others.
 		for _, h := range hosts {
-			r := m{"rule": "Host(`" + h + "`)", "service": name, "entryPoints": []string{"web"}, "middlewares": []string{"again"}} // every host was checked against a strict pattern
-			if d.secure() {
-				r["entryPoints"], r["tls"] = []string{"websecure"}, m{"certResolver": "le"}
-			}
-			routers[strings.ReplaceAll(h, ".", "-")+"-"+name] = r
+			route(name, h, "again")
 		}
 		urls := make([]m, len(servers))
 		for i, s := range servers {
@@ -65,6 +69,10 @@ func (d *Deployer) ProxyConfig() (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	domains, err := d.DB.Domains("")
+	if err != nil {
+		return nil, err
+	}
 	byEnv := map[int64]store.Deploy{}
 	for _, l := range live {
 		byEnv[l.EnvID] = l
@@ -75,17 +83,27 @@ func (d *Deployer) ProxyConfig() (any, error) {
 			continue
 		}
 		hosts := []string{e.Host + "." + d.Apps.Hostname()}
-		if e.Domain != "" {
-			hosts = append(hosts, e.Domain)
+		name := fmt.Sprint("e", e.ID)
+		for _, x := range domains {
+			if x.EnvID != e.ID {
+				continue
+			}
+			if !x.Redirect {
+				hosts = append(hosts, x.Host)
+				continue
+			}
+			// Not permanent: browsers would remember it after the main address changes.
+			middles["to-"+name] = m{"redirectRegex": m{"regex": "^https?://[^/]+/(.*)", "replacement": d.Address(e) + "/${1}"}}
+			route(name, x.Host, "to-"+name)
 		}
 		var servers []string
 		for i := range l.Replicas {
 			servers = append(servers, fmt.Sprintf("http://%s:%d", d.container(e.ID, l.Service, l.ID, i), l.Port))
 		}
-		add(fmt.Sprint("e", e.ID), hosts, servers)
+		add(name, hosts, servers)
 	}
 	d.asked.Store(time.Now().UnixNano())
-	return m{"http": m{"routers": routers, "services": services, "middlewares": m{"again": m{"retry": m{"attempts": 3, "initialInterval": "100ms"}}}}}, nil
+	return m{"http": m{"routers": routers, "services": services, "middlewares": middles}}, nil
 }
 
 // self is Depozo's own address, seen from Traefik.

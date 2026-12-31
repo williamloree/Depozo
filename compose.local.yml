@@ -8,6 +8,7 @@ services:
     environment:
       DEPOZO_URL: http://localhost:8080
       DEPOZO_APPS: http://apps.localhost:8000
+      TZ: Europe/Paris
     volumes:
       - depozo:/data
       - /var/run/docker.sock:/var/run/docker.sock

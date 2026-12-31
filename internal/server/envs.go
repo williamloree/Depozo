@@ -17,7 +17,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/williamloree/depozo/internal/auth"
 	"github.com/williamloree/depozo/internal/ci"
 	"github.com/williamloree/depozo/internal/gitx"
 	"github.com/williamloree/depozo/internal/store"
@@ -36,12 +35,28 @@ func (s *Server) envRoutes() []route {
 		{"GET /{repo}/env/{env}/deploys/{id}/log", read, false, s.withEnv(s.deployLog)},
 		{"POST /{repo}/env/{env}/deploys/{id}/cancel", write, false, s.withEnv(s.cancelDeploy)},
 		{"POST /{repo}/env/{env}/deploys/{id}/restore", write, false, s.withEnv(s.rollback)},
+		{"GET /{repo}/env/{env}/deploys", read, false, s.withEnv(s.deploysTab)},
+		{"GET /{repo}/env/{env}/containers", read, false, s.withEnv(s.containersTab)},
+		{"POST /{repo}/env/{env}/containers/{id}/restart", write, false, s.withEnv(s.restartOne)},
+		{"GET /{repo}/env/{env}/metrics", read, false, s.withEnv(s.metricsTab)},
+		{"GET /{repo}/env/{env}/vars", admin, false, s.withEnv(s.varsTab)},
+		{"POST /{repo}/env/{env}/vars", admin, false, s.withEnv(s.saveVars)},
+		{"GET /{repo}/env/{env}/domains", admin, false, s.withEnv(s.domainsTab)},
+		{"POST /{repo}/env/{env}/domains", admin, false, s.withEnv(s.addDomain)},
+		{"POST /{repo}/env/{env}/domains/{id}", admin, false, s.withEnv(s.changeDomain)},
+		{"GET /{repo}/env/{env}/tasks", admin, false, s.withEnv(s.tasksTab)},
+		{"POST /{repo}/env/{env}/tasks", admin, false, s.withEnv(s.saveTask)},
+		{"POST /{repo}/env/{env}/tasks/{id}", admin, false, s.withEnv(s.changeTask)},
+		{"GET /{repo}/env/{env}/runs/{id}", admin, false, s.withEnv(s.taskPage)},
+		{"GET /{repo}/env/{env}/runs/{id}/log", admin, false, s.withEnv(s.taskLog)},
+		{"GET /{repo}/env/{env}/backups", admin, false, s.withEnv(s.savesTab)},
+		{"POST /{repo}/env/{env}/backups", admin, false, s.withEnv(s.saveNow)},
+		{"POST /{repo}/env/{env}/backups/plan", admin, false, s.withEnv(s.savePlan)},
+		{"GET /{repo}/env/{env}/backups/{file}", admin, false, s.withEnv(s.getSave)},
+		{"POST /{repo}/env/{env}/backups/{file}/restore", admin, false, s.withEnv(s.restoreSave)},
 		{"GET /{repo}/env/{env}/settings", admin, false, s.withEnv(s.envSettings)},
 		{"POST /{repo}/env/{env}/settings", admin, false, s.withEnv(s.saveEnv)},
 		{"POST /{repo}/env/{env}/delete", admin, false, s.withEnv(s.deleteEnv)},
-		{"POST /{repo}/env/{env}/dumps", admin, false, s.withEnv(s.saveDump)},
-		{"GET /{repo}/env/{env}/dumps/{file}", admin, false, s.withEnv(s.getDump)},
-		{"POST /{repo}/env/{env}/dumps/{file}/restore", admin, false, s.withEnv(s.restoreDump)},
 		{"POST /{repo}/settings/previews", admin, false, s.savePreviews},
 	}
 }
@@ -136,19 +151,21 @@ func (s *Server) Preview(repo, pull int64) (*EnvView, error) {
 }
 
 // watch adds what Docker sees now.
-func (s *Server) watch(ctx context.Context, envs []EnvView) string {
-	if s.Apps == nil || !slices.ContainsFunc(envs, func(v EnvView) bool { return v.Live != nil }) {
+func (s *Server) watch(ctx context.Context, lists ...[]EnvView) string {
+	if s.Apps == nil || !slices.ContainsFunc(slices.Concat(lists...), func(v EnvView) bool { return v.Live != nil }) {
 		return ""
 	}
 	parts, err := s.Deploys.Status(ctx, 0)
 	if err != nil {
 		return "Docker does not answer: the states below may be old."
 	}
-	for i := range envs {
-		v := &envs[i]
-		v.Parts = parts[v.ID]
-		if v.State == "online" && (len(v.Parts) == 0 || slices.ContainsFunc(v.Parts, func(p ci.Part) bool { return p.State != "running" })) {
-			v.State = "down"
+	for _, envs := range lists {
+		for i := range envs {
+			v := &envs[i]
+			v.Parts = parts[v.ID]
+			if v.State == "online" && !ci.Up(v.Parts) {
+				v.State = "down"
+			}
 		}
 	}
 	return ""
@@ -160,7 +177,10 @@ func (s *Server) overview(c *Ctx) error {
 	if err != nil {
 		return err
 	}
-	data := map[string]any{"Tab": "overview", "Envs": envs, "Warn": s.watch(ctx, envs), "Release": s.latestRelease(c.Repo.ID)}
+	data := map[string]any{"Tab": "overview", "Doc": "environments", "Envs": envs, "Warn": s.watch(ctx, envs), "Release": s.latestRelease(c.Repo.ID)}
+	if !c.Repo.Code {
+		return s.ok(c, "overview.html", c.Repo.Name, data)
+	}
 	if tip, err := git.Branch(ctx, c.Repo.Branch); err == nil {
 		log, err := git.Log(ctx, tip, 0, 6)
 		if err != nil {
@@ -176,7 +196,7 @@ func (s *Server) overview(c *Ctx) error {
 // follow deploys the commits that no environment has tried yet, once their CI is green, and keeps previews in step.
 func (s *Server) follow(ctx context.Context, repo store.Repo) {
 	repo, err := s.DB.RepoByID(repo.ID) // its settings may have changed since the caller read them
-	if err != nil || s.Apps == nil || !repo.CI {
+	if err != nil || s.Apps == nil || !repo.CI || !repo.Code {
 		return
 	}
 	ctx = context.WithoutCancel(ctx)
@@ -201,7 +221,7 @@ func (s *Server) followErr(ctx context.Context, repo store.Repo) error {
 	}
 	for _, e := range envs {
 		sha := tips[e.Branch]
-		if e.Stopped || e.Kind == "image" || sha == "" {
+		if e.Stopped || !e.FromCode() || sha == "" {
 			continue
 		}
 		if r := s.runOf(repo.ID, sha); r != nil && r.State != "passed" {
@@ -268,7 +288,7 @@ func (s *Server) previews(ctx context.Context, repo store.Repo) error {
 		}()
 	}
 	for n, p := range open {
-		i := slices.IndexFunc(envs, func(e store.Env) bool { return e.Pull == 0 && e.Kind != "image" && e.Branch == p.Target })
+		i := slices.IndexFunc(envs, func(e store.Env) bool { return e.Pull == 0 && e.FromCode() && e.Branch == p.Target })
 		if have[n] || i < 0 {
 			continue
 		}
@@ -278,7 +298,7 @@ func (s *Server) previews(ctx context.Context, repo store.Repo) error {
 			return err
 		}
 		// Its own databases and variables: a preview must never touch the data of the real one.
-		e.Name, e.Pull, e.Branch, e.Domain, e.Replicas, e.Vars = fmt.Sprintf("pr-%d", n), n, p.Source, "", 1, nil
+		e.Name, e.Pull, e.Branch, e.SaveHour, e.Replicas, e.Vars = fmt.Sprintf("pr-%d", n), n, p.Source, -1, 1, nil
 		if err := s.DB.QueryRow("SELECT preview_vars FROM repos WHERE id = ?", repo.ID).Scan(&e.Vars); err != nil {
 			return err
 		}
@@ -311,10 +331,10 @@ func (s *Server) insertEnv(repo store.Repo, e store.Env, dbs []string) (store.En
 			break
 		}
 	}
-	res, err := s.DB.Exec("INSERT INTO envs(repo_id, name, pull, kind, branch, source, service, port, host, domain, replicas, memory, folders, vars, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-		repo.ID, e.Name, e.Pull, e.Kind, e.Branch, e.Source, e.Service, e.Port, e.Host, e.Domain, e.Replicas, e.Memory, e.Folders, e.Vars, store.Now())
+	res, err := s.DB.Exec("INSERT INTO envs(repo_id, name, pull, kind, branch, source, service, port, host, compose, save_hour, replicas, memory, folders, vars, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+		repo.ID, e.Name, e.Pull, e.Kind, e.Branch, e.Source, e.Service, e.Port, e.Host, e.Compose, e.SaveHour, e.Replicas, e.Memory, e.Folders, e.Vars, store.Now())
 	if store.IsUnique(err) {
-		return e, fail(409, "This name or this address is already used by another environment")
+		return e, fail(409, "This environment name is already taken")
 	} else if err != nil {
 		return e, err
 	}
@@ -332,7 +352,7 @@ type Ready struct {
 	Key, Name, About, Image string
 	Port                    int
 	Databases               []string
-	Folders, Vars           string // {url} and {secret} are filled in once
+	Folders, Vars           string // {secret} is filled in once, {url} at each deployment
 }
 
 // Each entry was started once before it was added here.
@@ -359,7 +379,7 @@ func (s *Server) newEnvPage(c *Ctx) error {
 		return err
 	}
 	git := s.git(c.Repo.ID)
-	branches, err := git.Branches(c.Context())
+	branches, err := s.branches(c)
 	if err != nil {
 		return err
 	}
@@ -373,8 +393,9 @@ func (s *Server) newEnvPage(c *Ctx) error {
 			e.Name = ""
 		}
 	}
-	// A repository with a compose file and no Dockerfile at its root most likely wants the first.
-	if _, _, err := git.Blob(c.Context(), e.Branch, "Dockerfile", 1); err != nil {
+	if !c.Repo.Code {
+		e.Kind, e.Branch, e.Source = "image", "", ""
+	} else if _, _, err := git.Blob(c.Context(), e.Branch, "Dockerfile", 1); err != nil { // a compose file is most likely what it wants
 		for _, f := range []string{"compose.yml", "compose.yaml", "docker-compose.yml", "docker-compose.yaml"} {
 			if _, _, err := git.Blob(c.Context(), e.Branch, f, 1); err == nil {
 				e.Kind, e.Source = "compose", f
@@ -382,16 +403,7 @@ func (s *Server) newEnvPage(c *Ctx) error {
 			}
 		}
 	}
-	data := map[string]any{"Tab": "new-env", "Env": e, "Vars": "", "Branches": branches, "Ready": readyList, "Databases": []string(nil), "Picked": (*Ready)(nil)}
-	for _, r := range readyList {
-		if r.Key == c.R.URL.Query().Get("ready") {
-			e.Name, e.Kind, e.Source, e.Port, e.Folders = r.Key, "image", r.Image, r.Port, r.Folders
-			if slices.ContainsFunc(envs, func(x store.Env) bool { return x.Name == r.Key }) {
-				e.Name = ""
-			}
-			data["Env"], data["Picked"], data["Databases"], data["Vars"] = e, &r, r.Databases, strings.ReplaceAll(r.Vars, "{secret}", auth.Hash(auth.NewKey("")))
-		}
-	}
+	data := map[string]any{"Tab": "new-env", "Doc": "environments", "Env": e, "Vars": "", "Branches": branches, "Databases": []string(nil)}
 	return s.ok(c, "env_new.html", "New environment", data)
 }
 
@@ -402,7 +414,6 @@ var imageRe = regexp.MustCompile(`^[a-z0-9][a-zA-Z0-9._/:@-]{0,254}$`)
 // readEnv checks what the form says, over the environment as it was.
 func (s *Server) readEnv(c *Ctx, e store.Env) (store.Env, error) {
 	e.Kind, e.Branch, e.Source, e.Service = c.Form("kind"), c.Form("branch"), c.Form("source"), c.Form("service")
-	e.Domain = strings.ToLower(c.Form("domain"))
 	num := func(k string, low, high, def int) (int, error) {
 		if c.Form(k) == "" {
 			return def, nil
@@ -424,12 +435,21 @@ func (s *Server) readEnv(c *Ctx, e store.Env) (store.Env, error) {
 		return e, err
 	}
 	switch e.Kind {
+	case "stack":
+		e.Branch, e.Source = "", "compose.yml"
+		e.Compose = strings.ReplaceAll(c.R.FormValue("compose"), "\r\n", "\n")
+		if strings.TrimSpace(e.Compose) == "" || len(e.Compose) > 200_000 {
+			return e, fail(400, "Paste the content of the compose file")
+		}
 	case "image":
 		e.Branch = ""
 		if !imageRe.MatchString(e.Source) {
 			return e, fail(400, "The image name is not valid")
 		}
 	case "build", "compose":
+		if !c.Repo.Code {
+			return e, fail(400, "This project has no repository: choose an image or paste a compose file")
+		}
 		if e.Source == "" || path.IsAbs(e.Source) || path.Clean(e.Source) != e.Source || strings.HasPrefix(e.Source, "..") || strings.HasPrefix(e.Source, "-") || strings.ContainsAny(e.Source, "\\\n\x00") {
 			return e, fail(400, "The file must be inside the repository, like deploy/Dockerfile")
 		}
@@ -446,16 +466,10 @@ func (s *Server) readEnv(c *Ctx, e store.Env) (store.Env, error) {
 		}
 	}
 	e.Folders = strings.Join(folders, "\n")
-	if len(folders) > 0 && e.Replicas > 1 && e.Kind != "compose" {
+	if len(folders) > 0 && e.Replicas > 1 && (e.Kind == "build" || e.Kind == "image") {
 		return e, fail(400, "With folders to keep, use a single copy: two would write the same files")
 	}
-	if d := e.Domain; d != "" {
-		if !domainRe.MatchString(d) || d == s.base.Hostname() || under(d, s.Apps.Hostname()) || (s.PagesDomain != "" && under(d, s.PagesDomain)) {
-			return e, fail(400, "This domain cannot be used: give a full name that points to this server, like app.example.com")
-		}
-	}
-	e.Vars, err = s.readVars(c)
-	return e, err
+	return e, nil
 }
 
 func under(host, domain string) bool { return host == domain || strings.HasSuffix(host, "."+domain) }
@@ -475,15 +489,29 @@ func (s *Server) readVars(c *Ctx) ([]byte, error) {
 }
 
 func (s *Server) newEnv(c *Ctx) error {
-	if err := s.canRun(c); err != nil {
-		return err
-	}
-	e, err := s.readEnv(c, store.Env{Name: c.Form("name")})
+	e, err := s.addEnv(c)
 	if err != nil {
 		return err
 	}
+	s.follow(c.Context(), c.Repo) // open pull requests may want a preview of it
+	return c.Go(envPath(c.Repo, e))
+}
+
+// addEnv creates the environment that the form describes, and deploys it.
+func (s *Server) addEnv(c *Ctx) (store.Env, error) {
+	e := store.Env{Name: c.Form("name"), SaveHour: 3}
+	if err := s.canRun(c); err != nil {
+		return e, err
+	}
+	e, err := s.readEnv(c, e)
+	if err != nil {
+		return e, err
+	}
 	if !envRe.MatchString(e.Name) || e.Name == "new" || strings.HasPrefix(e.Name, "pr-") {
-		return fail(400, "This environment name is not allowed: use small letters, digits and -")
+		return e, fail(400, "This environment name is not allowed: use small letters, digits and -")
+	}
+	if e.Vars, err = s.readVars(c); err != nil {
+		return e, err
 	}
 	var dbs []string
 	for _, k := range ci.DatabaseKinds {
@@ -492,24 +520,15 @@ func (s *Server) newEnv(c *Ctx) error {
 		}
 	}
 	if e, err = s.insertEnv(c.Repo, e, dbs); err != nil {
-		return err
+		return e, err
 	}
-	if src, err := s.Deploys.Vars(e); err == nil && strings.Contains(src, "{url}") {
-		if _, err := s.DB.Exec("UPDATE envs SET vars = ? WHERE id = ?", s.box.Seal(strings.ReplaceAll(src, "{url}", s.Deploys.Address(e))), e.ID); err != nil {
-			return err
-		}
-	}
-	if err := s.start(c, e); err != nil {
-		return err
-	}
-	s.follow(c.Context(), c.Repo) // open pull requests may want a preview of it
-	return c.Go(envPath(c.Repo, e))
+	return e, s.start(c, e)
 }
 
 // start deploys the newest version, whatever CI says: someone asked for it.
 func (s *Server) start(c *Ctx, e store.Env) error {
 	sha := ""
-	if e.Kind != "image" {
+	if e.FromCode() {
 		var err error
 		if sha, err = s.git(c.Repo.ID).Branch(c.Context(), e.Branch); err != nil {
 			return fail(400, "This branch does not exist")
@@ -554,12 +573,37 @@ func (s *Server) view(c *Ctx, e store.Env) (EnvView, string, error) {
 	return one[0], warn, nil
 }
 
-func (s *Server) envPage(c *Ctx, e store.Env) error {
+// tab shows one of the pages of an environment.
+func (s *Server) tab(c *Ctx, e store.Env, at, title string, data map[string]any) error {
 	v, warn, err := s.view(c, e)
 	if err != nil {
 		return err
 	}
-	deploys, err := store.List(s.DB, store.ScanDeploy, store.DeployQuery+"WHERE d.env_id = ? ORDER BY d.id DESC LIMIT 20", e.ID)
+	data["Tab"], data["At"], data["E"], data["Warn"] = "env:"+e.Name, at, v, warn
+	if data["Doc"] == nil {
+		data["Doc"] = "environments"
+	}
+	return s.ok(c, "env_"+at+".html", title, data)
+}
+
+func (s *Server) deployList(e store.Env, n int) ([]store.Deploy, error) {
+	return store.List(s.DB, store.ScanDeploy, store.DeployQuery+"WHERE d.env_id = ? ORDER BY d.id DESC LIMIT ?", e.ID, n)
+}
+
+func (s *Server) envPage(c *Ctx, e store.Env) error {
+	deploys, err := s.deployList(e, 3)
+	if err != nil {
+		return err
+	}
+	dbs, err := s.Deploys.Databases(e.ID)
+	if err != nil {
+		return err
+	}
+	return s.tab(c, e, "general", e.Name, map[string]any{"Deploys": deploys, "Back": map[int64]bool{}, "Databases": dbs})
+}
+
+func (s *Server) deploysTab(c *Ctx, e store.Env) error {
+	deploys, err := s.deployList(e, 50)
 	if err != nil {
 		return err
 	}
@@ -571,15 +615,21 @@ func (s *Server) envPage(c *Ctx, e store.Env) error {
 	for _, d := range versions {
 		back[d.ID] = !d.Live
 	}
-	dbs, err := s.Deploys.Databases(e.ID)
-	if err != nil {
+	return s.tab(c, e, "deploys", "Deployments", map[string]any{"Deploys": deploys, "Back": back})
+}
+
+func (s *Server) containersTab(c *Ctx, e store.Env) error {
+	return s.tab(c, e, "containers", "Containers", map[string]any{})
+}
+
+func (s *Server) restartOne(c *Ctx, e store.Env) error {
+	if err := s.canRun(c); err != nil {
 		return err
 	}
-	dumps, err := s.Deploys.Dumps(e.ID)
-	if err != nil {
-		return err
+	if err := s.Deploys.RestartOne(context.WithoutCancel(c.Context()), e, c.R.PathValue("id")); err != nil {
+		return dockerErr(err)
 	}
-	return s.ok(c, "env.html", e.Name, map[string]any{"Tab": "env:" + e.Name, "E": v, "Warn": warn, "Deploys": deploys, "Back": back, "Databases": dbs, "Dumps": dumps})
+	return c.Go(envPath(c.Repo, e) + "/containers")
 }
 
 func (s *Server) envLoad(c *Ctx, e store.Env) error {
@@ -594,7 +644,7 @@ func (s *Server) envLoad(c *Ctx, e store.Env) error {
 }
 
 func (s *Server) envLogs(c *Ctx, e store.Env) error {
-	v, warn, err := s.view(c, e)
+	v, _, err := s.view(c, e)
 	if err != nil {
 		return err
 	}
@@ -625,7 +675,7 @@ func (s *Server) envLogs(c *Ctx, e store.Env) error {
 		_, err := io.WriteString(c.W, text)
 		return err
 	}
-	return s.ok(c, "env_logs.html", "Logs", map[string]any{"Tab": "env:" + e.Name, "E": v, "Warn": warn, "Services": names, "Pick": pick, "Log": text})
+	return s.tab(c, e, "logs", "Logs", map[string]any{"Services": names, "Pick": pick, "Log": text})
 }
 
 func (s *Server) power(c *Ctx, e store.Env) error {
@@ -704,11 +754,7 @@ func (s *Server) rollback(c *Ctx, e store.Env) error {
 }
 
 func (s *Server) envSettings(c *Ctx, e store.Env) error {
-	vars, err := s.Deploys.Vars(e)
-	if err != nil {
-		return err
-	}
-	branches, err := s.git(c.Repo.ID).Branches(c.Context())
+	branches, err := s.branches(c)
 	if err != nil {
 		return err
 	}
@@ -716,7 +762,7 @@ func (s *Server) envSettings(c *Ctx, e store.Env) error {
 	if err != nil {
 		return err
 	}
-	return s.ok(c, "env_settings.html", "Settings", map[string]any{"Tab": "env:" + e.Name, "Env": e, "Vars": vars, "Branches": branches, "Databases": dbs})
+	return s.tab(c, e, "settings", "Settings", map[string]any{"Branches": branches, "Databases": dbs})
 }
 
 func (s *Server) saveEnv(c *Ctx, e store.Env) error {
@@ -731,11 +777,9 @@ func (s *Server) saveEnv(c *Ctx, e store.Env) error {
 	if e.Pull != 0 {
 		e.Branch = branch // a preview stays with its pull request
 	}
-	_, err = s.DB.Exec("UPDATE envs SET kind = ?, branch = ?, source = ?, service = ?, port = ?, domain = ?, replicas = ?, memory = ?, folders = ?, vars = ? WHERE id = ?",
-		e.Kind, e.Branch, e.Source, e.Service, e.Port, e.Domain, e.Replicas, e.Memory, e.Folders, e.Vars, e.ID)
-	if store.IsUnique(err) {
-		return fail(409, "This name or this address is already used by another environment")
-	} else if err != nil {
+	_, err = s.DB.Exec("UPDATE envs SET kind = ?, branch = ?, source = ?, service = ?, port = ?, compose = ?, replicas = ?, memory = ?, folders = ? WHERE id = ?",
+		e.Kind, e.Branch, e.Source, e.Service, e.Port, e.Compose, e.Replicas, e.Memory, e.Folders, e.ID)
+	if err != nil {
 		return err
 	}
 	for _, k := range ci.DatabaseKinds {
@@ -759,35 +803,6 @@ func (s *Server) deleteEnv(c *Ctx, e store.Env) error {
 		return dockerErr(err)
 	}
 	return c.Go("/" + c.Repo.Name)
-}
-
-func (s *Server) saveDump(c *Ctx, e store.Env) error {
-	if err := s.Deploys.Save(context.WithoutCancel(c.Context()), e.ID); err != nil {
-		return dockerErr(err)
-	}
-	return c.Go(envPath(c.Repo, e) + "#data")
-}
-
-func (s *Server) getDump(c *Ctx, e store.Env) error {
-	f, err := s.Deploys.OpenDump(e.ID, c.R.PathValue("file"))
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	c.W.Header().Set("Content-Type", "application/gzip")
-	c.W.Header().Set("Content-Disposition", attachment(e.Host+"_"+c.R.PathValue("file")))
-	_, err = io.Copy(c.W, f)
-	return err
-}
-
-func (s *Server) restoreDump(c *Ctx, e store.Env) error {
-	if c.Form("confirm") != e.Name {
-		return fail(400, "Type the exact name of the environment to replace its data")
-	}
-	if err := s.Deploys.Restore(context.WithoutCancel(c.Context()), e.ID, c.R.PathValue("file")); err != nil {
-		return dockerErr(err)
-	}
-	return c.Go(envPath(c.Repo, e) + "#data")
 }
 
 func (s *Server) savePreviews(c *Ctx) error {

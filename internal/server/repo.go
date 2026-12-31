@@ -70,12 +70,21 @@ func (s *Server) repoRoutes() []route {
 		{"POST /{repo}/settings/webhook", admin, false, s.saveWebhook},
 		{"POST /{repo}/settings/pages", admin, false, s.savePages},
 		{"POST /{repo}/settings/ci", owner, false, s.saveCI},
+		{"POST /{repo}/settings/code", admin, false, s.addCode},
+		{"POST /{repo}/settings/vars", admin, false, s.saveShared},
 		{"POST /{repo}/settings/delete", admin, false, s.deleteRepo},
 	}
 }
 
 func (s *Server) repos(u *store.User) ([]store.Repo, error) {
 	return store.List(s.DB, store.ScanRepo, "SELECT "+store.RepoCols+" FROM repos r WHERE ? OR EXISTS (SELECT 1 FROM access a WHERE a.repo_id = r.id AND a.user_id = ? AND a.level > 0) ORDER BY COALESCE(r.pushed_at, r.created_at) DESC", u.IsOwner, u.ID)
+}
+
+// card is a project as shown of the first page.
+type card struct {
+	store.Repo
+	Envs     []EnvView
+	Previews int
 }
 
 func (s *Server) home(c *Ctx) error {
@@ -87,7 +96,18 @@ func (s *Server) home(c *Ctx) error {
 	if err != nil {
 		return err
 	}
-	return s.ok(c, "home.html", "Repositories", map[string]any{"Repos": repos, "Counts": counts})
+	var list []card
+	var seen [][]EnvView
+	for _, r := range repos {
+		envs, err := s.Envs(r.ID)
+		if err != nil {
+			return err
+		}
+		p := card{Repo: r, Envs: slices.DeleteFunc(slices.Clone(envs), func(v EnvView) bool { return v.Pull != 0 })}
+		p.Previews = len(envs) - len(p.Envs)
+		list, seen = append(list, p), append(seen, p.Envs)
+	}
+	return s.ok(c, "home.html", "Projects", map[string]any{"Projects": list, "Counts": counts, "Warn": s.watch(c.Context(), seen...)})
 }
 
 var repoRe = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$`)
@@ -102,6 +122,11 @@ func checkRepoName(name string) error {
 }
 
 func (s *Server) createRepo(ctx context.Context, u *store.User, name, description string) (store.Repo, error) {
+	return s.createProject(ctx, u, name, description, true)
+}
+
+// createProject makes a project, with an empty repository when code is true.
+func (s *Server) createProject(ctx context.Context, u *store.User, name, description string, code bool) (store.Repo, error) {
 	var repo store.Repo
 	if err := checkRepoName(name); err != nil {
 		return repo, err
@@ -124,7 +149,7 @@ func (s *Server) createRepo(ctx context.Context, u *store.User, name, descriptio
 			}
 			host = fmt.Sprintf("%s-%d", hostFor(name), n)
 		}
-		res, err := tx.Exec("INSERT INTO repos(name, description, pages_host, created_at) VALUES (?,?,?,?)", name, description, host, store.Now())
+		res, err := tx.Exec("INSERT INTO repos(name, description, pages_host, code, created_at) VALUES (?,?,?,?,?)", name, description, host, code, store.Now())
 		if store.IsUnique(err) {
 			return fail(409, "This repository name is already taken")
 		} else if err != nil {
@@ -137,15 +162,40 @@ func (s *Server) createRepo(ctx context.Context, u *store.User, name, descriptio
 	if err != nil {
 		return repo, err
 	}
-	dir := string(s.git(id))
-	if err := os.MkdirAll(dir, 0o755); err == nil {
-		_, err = gitx.Init(ctx, dir, "main")
-		if err == nil {
-			return s.DB.RepoByID(id)
+	if code {
+		if err := s.initRepo(ctx, id); err != nil {
+			s.dropRepo(id)
+			return repo, err
 		}
 	}
-	s.dropRepo(id)
-	return repo, errors.New("cannot create the repository folder " + dir)
+	return s.DB.RepoByID(id)
+}
+
+func (s *Server) initRepo(ctx context.Context, id int64) error {
+	dir := string(s.git(id))
+	err := os.MkdirAll(dir, 0o755)
+	if err == nil {
+		_, err = gitx.Init(ctx, dir, "main")
+	}
+	if err != nil {
+		return fmt.Errorf("cannot create the repository folder %s: %w", dir, err)
+	}
+	return nil
+}
+
+// addCode gives a repository to a project that had none.
+func (s *Server) addCode(c *Ctx) error {
+	if c.Repo.Code {
+		return c.Go("/" + c.Repo.Name)
+	}
+	defer s.writing(c.Repo.ID)()
+	if err := s.initRepo(c.Context(), c.Repo.ID); err != nil {
+		return err
+	}
+	if _, err := s.DB.Exec("UPDATE repos SET code = 1 WHERE id = ?", c.Repo.ID); err != nil {
+		return err
+	}
+	return c.Go("/" + c.Repo.Name + "/tree/" + escapePath(c.Repo.Branch))
 }
 
 // dropRepo forgets a repository, then deletes its files.
@@ -171,6 +221,43 @@ func (s *Server) dropRepo(id int64) error {
 		os.Remove(s.CI.LogPath(n))
 	}
 	return errors.Join(os.RemoveAll(string(s.git(id))), os.RemoveAll(filepath.Join(s.Data, "releases", fmt.Sprint(id))), os.RemoveAll(s.siteDir(id)))
+}
+
+// newPage asks one question first: where the project comes from.
+func (s *Server) newPage(c *Ctx) error {
+	kind := c.R.URL.Query().Get("kind")
+	data := map[string]any{"Kind": kind, "Doc": "first-project", "Ready": readyList, "Picked": (*Ready)(nil), "Branches": nil, "Databases": []string(nil), "Vars": ""}
+	e := store.Env{Name: "prod", Kind: "image", Replicas: 1, Memory: 512}
+	for _, r := range readyList {
+		if kind == "tool" && r.Key == c.R.URL.Query().Get("ready") {
+			e.Source, e.Port, e.Folders = r.Image, r.Port, r.Folders
+			data["Picked"], data["Databases"], data["Vars"] = &r, r.Databases, strings.ReplaceAll(r.Vars, "{secret}", auth.Hash(auth.NewKey("")))
+		}
+	}
+	data["Env"] = e
+	return s.ok(c, "new.html", "New project", data)
+}
+
+// newApp makes a project without a repository and puts its first environment online.
+func (s *Server) newApp(c *Ctx) error {
+	if s.Apps == nil {
+		return fail(400, "Environments are off: set DEPOZO_APPS on the server")
+	}
+	repo, err := s.createProject(c.Context(), c.U, c.Form("project"), c.Form("description"), false)
+	if err != nil {
+		return err
+	}
+	// The owner is asking for this program to run: no need to ask again.
+	if _, err = s.DB.Exec("UPDATE repos SET ci_enabled = 1 WHERE id = ?", repo.ID); err == nil {
+		repo.CI = true
+		c.Repo = repo
+		_, err = s.addEnv(c)
+	}
+	if err != nil {
+		c.Repo = store.Repo{}
+		return errors.Join(err, s.dropRepo(repo.ID))
+	}
+	return c.Go("/" + repo.Name)
 }
 
 func (s *Server) newRepo(c *Ctx) error {
@@ -401,6 +488,14 @@ type accessInfo struct {
 	Level auth.Level
 }
 
+// branches is empty for a project without a repository.
+func (s *Server) branches(c *Ctx) ([]gitx.Ref, error) {
+	if !c.Repo.Code {
+		return nil, nil
+	}
+	return s.git(c.Repo.ID).Branches(c.Context())
+}
+
 func (s *Server) settingsPage(c *Ctx) error {
 	access, err := store.List(s.DB, func(r store.Scanner) (accessInfo, error) {
 		var a accessInfo
@@ -417,7 +512,7 @@ func (s *Server) settingsPage(c *Ctx) error {
 	if err != nil {
 		return err
 	}
-	branches, err := s.git(c.Repo.ID).Branches(c.Context())
+	branches, err := s.branches(c)
 	if err != nil {
 		return err
 	}
@@ -425,11 +520,11 @@ func (s *Server) settingsPage(c *Ctx) error {
 	if err := s.DB.QueryRow("SELECT preview_vars FROM repos WHERE id = ?", c.Repo.ID).Scan(&sealed); err != nil {
 		return err
 	}
-	vars, err := s.Deploys.Vars(store.Env{Vars: sealed})
+	vars, err := s.Deploys.Open(sealed)
 	if err != nil {
 		return err
 	}
-	return s.ok(c, "settings.html", "Settings", map[string]any{"Tab": "settings", "PreviewVars": vars, "Access": access, "Users": users, "Secrets": secrets, "Branches": branches})
+	return s.ok(c, "settings.html", "Settings", map[string]any{"Tab": "settings", "Doc": "first-project", "PreviewVars": vars, "Access": access, "Users": users, "Secrets": secrets, "Branches": branches})
 }
 
 func (s *Server) back(c *Ctx, anchor string) error {
@@ -445,6 +540,9 @@ func (s *Server) saveSettings(c *Ctx) error {
 		return fail(400, "The description is too long")
 	}
 	defer s.writing(c.Repo.ID)()
+	if !c.Repo.Code {
+		branch = c.Repo.Branch
+	}
 	if branch != c.Repo.Branch {
 		if _, err := s.git(c.Repo.ID).Branch(c.Context(), branch); err != nil {
 			return fail(400, "This branch does not exist")
@@ -530,6 +628,9 @@ func (s *Server) saveCI(c *Ctx) error {
 		return err
 	}
 	s.follow(c.Context(), c.Repo)
+	if c.Form("then") == "env" {
+		return c.Go("/" + c.Repo.Name + "/env/new")
+	}
 	return s.back(c, "ci")
 }
 

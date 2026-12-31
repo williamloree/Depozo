@@ -32,7 +32,7 @@ func (s *Server) gitAccess(w http.ResponseWriter, r *http.Request, want auth.Lev
 	if err == nil {
 		lv = auth.LevelOf(s.DB, repo, u)
 	}
-	if lv == auth.None {
+	if lv == auth.None || !repo.Code {
 		http.Error(w, "Depozo: repository not found", 404)
 		return repo, u, false
 	}

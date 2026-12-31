@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -34,6 +35,7 @@ type Config struct {
 	URL         string // public address, without a trailing slash
 	PagesDomain string // empty turns sites off
 	AppsURL     string // like https://apps.example.com; empty turns environments off
+	Releases    string // where new versions are announced
 	TLS         bool
 	Addr        string
 	Version     string
@@ -55,6 +57,9 @@ type Server struct {
 	swap    sync.Mutex // site folders
 	tries   limiter
 	seen    treeCache
+	news    atomic.Pointer[Release]
+	busy    atomic.Bool // an update is being prepared
+	sending sync.Mutex  // one backup of Depozo at a time
 	routes  []route
 	root    http.Handler
 }
@@ -125,8 +130,8 @@ func New(conf Config) (*Server, error) {
 	}
 	_, port, _ := net.SplitHostPort(conf.Addr)
 	s.Deploys = &ci.Deployer{
-		DB: s.DB, Docker: s.CI.Docker, Box: s.box, LogDir: s.CI.LogDir, DumpDir: filepath.Join(conf.Data, "dumps"), Label: s.CI.Label, Git: s.git,
-		Apps: apps, Host: base.Hostname(), Port: port, Token: auth.Hash("proxy" + string(key)), Sites: s.siteHosts,
+		DB: s.DB, Docker: s.CI.Docker, Box: s.box, LogDir: s.CI.LogDir, SaveDir: filepath.Join(conf.Data, "dumps"), Label: s.CI.Label, Git: s.git,
+		Apps: apps, Host: base.Hostname(), Port: port, Token: auth.Hash("proxy" + string(key)), Sites: s.siteHosts, Notify: s.notify,
 	}
 	s.CI.Passed = func(run store.Run) {
 		if repo, err := s.DB.RepoByID(run.RepoID); err == nil {
@@ -134,6 +139,7 @@ func New(conf Config) (*Server, error) {
 		}
 	}
 	s.build()
+	s.loadNews()
 	return s, nil
 }
 
@@ -251,6 +257,9 @@ func (s *Server) wrap(rt route) http.HandlerFunc {
 	}
 }
 
+// codeOnly matches the pages that a project without a repository does not have.
+var codeOnly = regexp.MustCompile(`/\{repo\}/(tree|blob|raw|commits?|branches|pulls|ci|runs|releases|file|settings/(pages|previews|webhook|secrets))\b`)
+
 // allow is the single gate in front of every web and API route.
 func (s *Server) allow(c *Ctx, n need) error {
 	found := true
@@ -287,6 +296,9 @@ func (s *Server) allow(c *Ctx, n need) error {
 	if !ok {
 		return fail(403, "You do not have the right to do this")
 	}
+	if c.Repo.ID != 0 && !c.Repo.Code && codeOnly.MatchString(c.R.Pattern) {
+		return errNotFound
+	}
 	return nil
 }
 
@@ -321,6 +333,9 @@ func (s *Server) render(c *Ctx, code int, tmpl, title string, data map[string]an
 		data = map[string]any{}
 	}
 	data["C"], data["S"], data["Title"] = c, s, title
+	if _, ok := data["Doc"]; !ok {
+		data["Doc"] = ""
+	}
 	if _, ok := data["Tab"]; !ok {
 		data["Tab"] = ""
 	}
@@ -345,7 +360,7 @@ func (s *Server) ok(c *Ctx, tmpl, title string, data map[string]any) error {
 const csp = "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; img-src 'self' https: data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
 
 func (s *Server) build() {
-	s.routes = slices.Concat(s.webRoutes(), s.repoRoutes(), s.envRoutes(), s.apiRoutes())
+	s.routes = slices.Concat(s.webRoutes(), s.repoRoutes(), s.envRoutes(), s.serverRoutes(), s.apiRoutes())
 	system, repos := http.NewServeMux(), http.NewServeMux()
 	for _, rt := range s.routes {
 		if strings.Contains(rt.pattern, " /{repo}") {
