@@ -541,8 +541,12 @@ func (d *Deployer) putFolders(ctx context.Context, env int64, f *os.File, name s
 	return err
 }
 
-// LastTime is when a daily job at this hour should have run for the last time.
-func LastTime(now time.Time, hour int) time.Time {
+// Due reports whether a daily job missed its hour since the last time, even if the server was off then.
+func Due(now time.Time, hour int, last int64) bool {
+	return hour >= 0 && last < lastTime(now, hour).Unix()
+}
+
+func lastTime(now time.Time, hour int) time.Time {
 	t := time.Date(now.Year(), now.Month(), now.Day(), hour, 0, 0, 0, now.Location())
 	if t.After(now) {
 		t = t.AddDate(0, 0, -1)
@@ -557,10 +561,7 @@ func (d *Deployer) saveDue(ctx context.Context, now time.Time) {
 		slog.Error("backups", "err", err)
 	}
 	for _, e := range envs {
-		if e.SavedAt >= LastTime(now, e.SaveHour).Unix() {
-			continue
-		}
-		if e.SavedAt == 0 && now.Hour() != e.SaveHour { // new: its first night has not come
+		if !Due(now, e.SaveHour, max(e.SavedAt, e.CreatedAt)) {
 			continue
 		}
 		err := d.Save(ctx, e, 30*time.Minute)

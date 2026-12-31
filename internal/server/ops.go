@@ -49,7 +49,7 @@ func (s *Server) housekeeping(ctx context.Context) {
 		now := time.Now()
 		s.Deploys.Minute(ctx, now)
 		go s.checkNews(ctx, now)
-		if p := s.plan(); p.Hour >= 0 && s.Deploys.Bucket() != nil && p.At < ci.LastTime(now, p.Hour).Unix() && (p.At > 0 || now.Hour() == p.Hour) {
+		if p := s.plan(); s.Deploys.Bucket() != nil && ci.Due(now, p.Hour, max(p.At, p.Since)) {
 			go func() {
 				if err := s.remoteBackup(ctx); err != nil {
 					s.notify("The backup of Depozo failed: %s", err.Error())
@@ -206,7 +206,7 @@ func (s *Server) saveAlerts(c *Ctx) error {
 // planSetting is when Depozo sends its own copy.
 type planSetting struct {
 	Hour, Keep int
-	At         int64
+	Since, At  int64 // the choice, the last try
 	Error      string
 }
 
@@ -279,7 +279,7 @@ func (s *Server) saveStorage(c *Ctx) error {
 		return fail(400, "This storage refused a test file: %s", err.Error())
 	}
 	p := s.plan()
-	p.Hour, p.Keep = hour, keep
+	p.Hour, p.Keep, p.Since = hour, keep, store.Now()
 	if err := errors.Join(s.Deploys.SetSetting("storage", b), s.Deploys.SetSetting("plan", p)); err != nil {
 		return err
 	}

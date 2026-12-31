@@ -34,8 +34,16 @@ func TestCron(t *testing.T) {
 			t.Errorf("%q was accepted", bad)
 		}
 	}
-	if got := LastTime(at("2026-12-31 02:00"), 3); !got.Equal(at("2026-12-30 03:00")) {
-		t.Error("last time", got)
+	for _, x := range []struct {
+		now, last string
+		want      bool
+	}{{"2026-12-31 02:00", "2026-12-30 03:01", false}, {"2026-12-31 03:00", "2026-12-30 03:01", true}, {"2026-12-31 14:00", "2026-12-30 20:00", true}, {"2026-12-31 14:00", "2026-12-31 13:00", false}} {
+		if Due(at(x.now), 3, at(x.last).Unix()) != x.want {
+			t.Error("due", x)
+		}
+	}
+	if Due(at("2026-12-31 14:00"), -1, 0) {
+		t.Error("never means never")
 	}
 }
 
